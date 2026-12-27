@@ -1,8 +1,10 @@
+
 'use strict';
 
 import {
   $,
   CATS,
+  INCOME_CATS,
   METHODS,
   CAT_IC,
   state,
@@ -143,17 +145,50 @@ export function sumHTML(full) {
   `;
 }
 
-/* ---------- form construction ---------- */
+/* ---------- category helpers ---------- */
 
-function buildForm() {
-  $('#cats').innerHTML = CATS.map(([name, icon]) => `
-    <button class="chip" data-v="${name}">
-      ${icon} ${name}
+function getCategories() {
+  return state.form.type === 'income'
+    ? INCOME_CATS
+    : CATS;
+}
+
+function getDefaultCategory(type) {
+  if (type === 'income') {
+    return state.prefs.incomeCat || 'Job';
+  }
+
+  return state.prefs.cat || 'Food';
+}
+
+function renderCategories() {
+  const categories = getCategories();
+
+  $('#cats').innerHTML = categories.map(([name, icon]) => `
+    <button
+      class="chip"
+      data-v="${esc(name)}"
+      type="button"
+    >
+      ${icon} ${esc(name)}
     </button>
   `).join('');
 
+  $('#cats').querySelectorAll('.chip').forEach(button => {
+    button.classList.toggle(
+      'on',
+      button.dataset.v === state.form.cat
+    );
+  });
+}
+
+/* ---------- form construction ---------- */
+
+function buildForm() {
+  renderCategories();
+
   $('#meths').innerHTML = METHODS.map(([name, icon]) => `
-    <button class="chip" data-v="${name}">
+    <button class="chip" data-v="${name}" type="button">
       ${icon} ${name}
     </button>
   `).join('');
@@ -168,7 +203,7 @@ function buildPad(element, keys) {
   element.innerHTML = keys.map(key => {
     return key === ''
       ? '<span></span>'
-      : `<button data-k="${key}">${key === 'b' ? '⌫' : key}</button>`;
+      : `<button data-k="${key}" type="button">${key === 'b' ? '⌫' : key}</button>`;
   }).join('');
 }
 
@@ -202,12 +237,7 @@ export function renderForm() {
     );
   });
 
-  document.querySelectorAll('#cats .chip').forEach(button => {
-    button.classList.toggle(
-      'on',
-      button.dataset.v === state.form.cat
-    );
-  });
+  renderCategories();
 
   document.querySelectorAll('#meths .chip').forEach(button => {
     button.classList.toggle(
@@ -237,9 +267,9 @@ export function renderForm() {
 export function resetForm() {
   state.form.amt = '';
   state.form.editId = null;
-  state.form.type = state.prefs.type;
-  state.form.cat = state.prefs.cat;
-  state.form.method = state.prefs.method;
+  state.form.type = state.prefs.type || 'expense';
+  state.form.cat = getDefaultCategory(state.form.type);
+  state.form.method = state.prefs.method || 'Cash';
 
   $('#note').value = '';
   $('#date').value = today();
@@ -254,7 +284,6 @@ function key(input) {
     amount = amount.slice(0, -1);
   } else if (input === '.') {
     if (amount.includes('.')) return;
-
     amount = (amount || '0') + '.';
   } else {
     if (amount === '0') {
@@ -323,7 +352,14 @@ export function saveTx() {
 
   if (!persist()) return;
 
-  state.prefs.cat = state.form.cat;
+  /* Remember the last selection for each transaction type. */
+
+  if (state.form.type === 'income') {
+    state.prefs.incomeCat = state.form.cat;
+  } else {
+    state.prefs.cat = state.form.cat;
+  }
+
   state.prefs.method = state.form.method;
   state.prefs.type = state.form.type;
 
@@ -430,9 +466,18 @@ export function setupTransactions() {
   $('#typeSeg').addEventListener('click', event => {
     const value = event.target.closest('[data-v]')?.dataset.v;
 
-    if (!value) return;
+    if (!['expense', 'income'].includes(value)) return;
+
+    if (state.form.type === value) return;
 
     state.form.type = value;
+
+    /*
+      Restore the last category for the selected type.
+      First-time income selection defaults to Job.
+    */
+
+    state.form.cat = getDefaultCategory(value);
 
     renderForm();
   });
@@ -444,7 +489,26 @@ export function setupTransactions() {
 
     if (!value) return;
 
+    const validCategory = getCategories().some(
+      ([name]) => name === value
+    );
+
+    if (!validCategory) return;
+
     state.form.cat = value;
+
+    /*
+      Remember the choice immediately so it survives
+      switching transaction types or leaving the form.
+    */
+
+    if (state.form.type === 'income') {
+      state.prefs.incomeCat = value;
+    } else {
+      state.prefs.cat = value;
+    }
+
+    savePrefs();
 
     renderForm();
   });

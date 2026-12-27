@@ -1,3 +1,4 @@
+
 'use strict';
 
 /* ---------- constants ---------- */
@@ -11,13 +12,21 @@ export const CATS = [
   ['Other', '✨']
 ];
 
+export const INCOME_CATS = [
+  ['Job', '💼'],
+  ['Business', '🏢']
+];
+
 export const METHODS = [
   ['Cash', '💵'],
   ['bKash/Nagad', '📱'],
   ['Bank', '🏦']
 ];
 
-export const CAT_IC = Object.fromEntries(CATS);
+export const CAT_IC = Object.fromEntries([
+  ...CATS,
+  ...INCOME_CATS
+]);
 
 export const K = {
   auth: 'xt_auth',
@@ -87,6 +96,10 @@ export const save = (key, value) => {
   }
 };
 
+/* ---------- saved preferences ---------- */
+
+const savedPrefs = load(K.prefs, {});
+
 /* ---------- shared application state ---------- */
 
 export const state = {
@@ -96,13 +109,14 @@ export const state = {
 
   prefs: Object.assign({
     cat: 'Food',
+    incomeCat: 'Job',
     method: 'Cash',
     type: 'expense',
     autolock: 30,
     lastBackup: 0,
     fails: 0,
     lockUntil: 0
-  }, load(K.prefs, {})),
+  }, savedPrefs),
 
   unlocked: false,
   bioAvail: false,
@@ -112,9 +126,11 @@ export const state = {
 
   form: {
     amt: '',
-    type: 'expense',
-    cat: 'Food',
-    method: 'Cash',
+    type: savedPrefs.type === 'income' ? 'income' : 'expense',
+    cat: savedPrefs.type === 'income'
+      ? (savedPrefs.incomeCat || 'Job')
+      : (savedPrefs.cat || 'Food'),
+    method: savedPrefs.method || 'Cash',
     editId: null
   },
 
