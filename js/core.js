@@ -1,0 +1,133 @@
+'use strict';
+
+/* ---------- constants ---------- */
+
+export const CATS = [
+  ['Food', '🍔'],
+  ['Transport', '🚌'],
+  ['Shopping', '🛍️'],
+  ['Bills', '🧾'],
+  ['Personal', '👤'],
+  ['Other', '✨']
+];
+
+export const METHODS = [
+  ['Cash', '💵'],
+  ['bKash/Nagad', '📱'],
+  ['Bank', '🏦']
+];
+
+export const CAT_IC = Object.fromEntries(CATS);
+
+export const K = {
+  auth: 'xt_auth',
+  data: 'xt_data',
+  prefs: 'xt_prefs'
+};
+
+/* ---------- DOM helper ---------- */
+
+export const $ = selector => document.querySelector(selector);
+
+/* ---------- shared helpers ---------- */
+
+export const esc = value => String(value).replace(/[&<>"']/g, char => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+}[char]));
+
+export const pad2 = number => String(number).padStart(2, '0');
+
+export const dstr = date =>
+  `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+
+export const today = () => dstr(new Date());
+
+export const parseD = value => {
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day);
+};
+
+export const money = amount =>
+  '৳' + (Math.round(amount * 100) / 100).toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2
+  });
+
+export const uid = () =>
+  Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+/* ---------- storage ---------- */
+
+export const load = (key, fallback) => {
+  try {
+    const value = localStorage.getItem(key);
+    return value ? JSON.parse(value) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+let notify = () => {};
+
+export function setNotifier(callback) {
+  notify = callback;
+}
+
+export const save = (key, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    notify('Could not save – storage full or blocked');
+    return false;
+  }
+};
+
+/* ---------- shared application state ---------- */
+
+export const state = {
+  auth: load(K.auth, null),
+
+  items: load(K.data, []),
+
+  prefs: Object.assign({
+    cat: 'Food',
+    method: 'Cash',
+    type: 'expense',
+    autolock: 30,
+    lastBackup: 0,
+    fails: 0,
+    lockUntil: 0
+  }, load(K.prefs, {})),
+
+  unlocked: false,
+  bioAvail: false,
+  noLockUntil: 0,
+  histLimit: 150,
+  tab: 'add',
+
+  form: {
+    amt: '',
+    type: 'expense',
+    cat: 'Food',
+    method: 'Cash',
+    editId: null
+  },
+
+  pinBuf: '',
+  busy: false,
+  hiddenAt: 0,
+  cdTimer: null
+};
+
+/* ---------- persistence shortcuts ---------- */
+
+export const persist = () => save(K.data, state.items);
+
+export const savePrefs = () => save(K.prefs, state.prefs);
+
+export const saveAuth = () => save(K.auth, state.auth);

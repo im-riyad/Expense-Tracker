@@ -1,0 +1,489 @@
+'use strict';
+
+import {
+  $,
+  CATS,
+  METHODS,
+  CAT_IC,
+  state,
+  esc,
+  today,
+  money,
+  uid,
+  persist,
+  savePrefs
+} from './core.js';
+
+import {
+  toast,
+  wiggle,
+  ask,
+  CANCEL
+} from './ui.js';
+
+/* ---------- connected views ---------- */
+
+let renderHistory = () => {};
+let renderSettings = () => {};
+
+export function configureTransactionViews({
+  renderHist,
+  renderSet
+}) {
+  renderHistory = renderHist;
+  renderSettings = renderSet;
+}
+
+/* ---------- tab navigation ---------- */
+
+export function showTab(tab) {
+  state.tab = tab;
+
+  ['add', 'hist', 'set'].forEach(name => {
+    $('#v-' + name).classList.toggle('on', name === tab);
+  });
+
+  document.querySelectorAll('.tabbar button').forEach(button => {
+    button.classList.toggle(
+      'on',
+      button.dataset.tab === tab
+    );
+  });
+
+  $('#views').scrollTop = 0;
+
+  if (tab === 'add') {
+    renderForm();
+  } else if (tab === 'hist') {
+    renderHistory();
+  } else if (tab === 'set') {
+    renderSettings();
+  }
+}
+
+/* ---------- summary calculations ---------- */
+
+function sums() {
+  const currentDate = today();
+  const currentMonth = currentDate.slice(0, 7);
+
+  let todayExpense = 0;
+  let monthExpense = 0;
+  let monthIncome = 0;
+
+  for (const item of state.items) {
+    if (item.type === 'expense') {
+      if (item.date === currentDate) {
+        todayExpense += item.amount;
+      }
+
+      if (item.date.startsWith(currentMonth)) {
+        monthExpense += item.amount;
+      }
+    } else if (item.date.startsWith(currentMonth)) {
+      monthIncome += item.amount;
+    }
+  }
+
+  return {
+    te: todayExpense,
+    me: monthExpense,
+    mi: monthIncome
+  };
+}
+
+export function sumHTML(full) {
+  const summary = sums();
+  const net = summary.mi - summary.me;
+
+  if (!full) {
+    return `
+      <div class="sum">
+        <div>
+          <small>Spent today</small>
+          <b>${money(summary.te)}</b>
+        </div>
+        <div>
+          <small>Spent this month</small>
+          <b>${money(summary.me)}</b>
+        </div>
+      </div>
+    `;
+  }
+
+  const monthName = new Date().toLocaleString('en-GB', {
+    month: 'long'
+  });
+
+  return `
+    <div class="card hero">
+      <small>Spent today</small>
+
+      <div class="big">${money(summary.te)}</div>
+
+      <div class="grid3">
+        <div>
+          <small>${monthName} spent</small>
+          <b>${money(summary.me)}</b>
+        </div>
+
+        <div>
+          <small>${monthName} income</small>
+          <b class="g">${money(summary.mi)}</b>
+        </div>
+
+        <div>
+          <small>Net</small>
+          <b class="${net < 0 ? 'r' : 'g'}">
+            ${net < 0 ? '−' : ''}${money(Math.abs(net))}
+          </b>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------- form construction ---------- */
+
+function buildForm() {
+  $('#cats').innerHTML = CATS.map(([name, icon]) => `
+    <button class="chip" data-v="${name}">
+      ${icon} ${name}
+    </button>
+  `).join('');
+
+  $('#meths').innerHTML = METHODS.map(([name, icon]) => `
+    <button class="chip" data-v="${name}">
+      ${icon} ${name}
+    </button>
+  `).join('');
+
+  buildPad(
+    $('#pad'),
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'b']
+  );
+}
+
+function buildPad(element, keys) {
+  element.innerHTML = keys.map(key => {
+    return key === ''
+      ? '<span></span>'
+      : `<button data-k="${key}">${key === 'b' ? '⌫' : key}</button>`;
+  }).join('');
+}
+
+/* ---------- amount display ---------- */
+
+function renderAmt() {
+  const amount = $('#amt');
+
+  amount.textContent = state.form.amt || '0';
+
+  amount.classList.toggle(
+    'empty',
+    !state.form.amt
+  );
+
+  amount.classList.toggle(
+    'income',
+    state.form.type === 'income'
+  );
+}
+
+/* ---------- form rendering ---------- */
+
+export function renderForm() {
+  $('#sumAdd').innerHTML = sumHTML(false);
+
+  document.querySelectorAll('#typeSeg button').forEach(button => {
+    button.classList.toggle(
+      'on',
+      button.dataset.v === state.form.type
+    );
+  });
+
+  document.querySelectorAll('#cats .chip').forEach(button => {
+    button.classList.toggle(
+      'on',
+      button.dataset.v === state.form.cat
+    );
+  });
+
+  document.querySelectorAll('#meths .chip').forEach(button => {
+    button.classList.toggle(
+      'on',
+      button.dataset.v === state.form.method
+    );
+  });
+
+  const editing = !!state.form.editId;
+
+  $('#editBar').hidden = !editing;
+  $('#delBtn').hidden = !editing;
+
+  $('#saveBtn').textContent = editing
+    ? 'Update'
+    : (
+        state.form.type === 'income'
+          ? 'Save Income'
+          : 'Save Expense'
+      );
+
+  renderAmt();
+}
+
+/* ---------- reset form ---------- */
+
+export function resetForm() {
+  state.form.amt = '';
+  state.form.editId = null;
+  state.form.type = state.prefs.type;
+  state.form.cat = state.prefs.cat;
+  state.form.method = state.prefs.method;
+
+  $('#note').value = '';
+  $('#date').value = today();
+}
+
+/* ---------- amount keypad ---------- */
+
+function key(input) {
+  let amount = state.form.amt;
+
+  if (input === 'b') {
+    amount = amount.slice(0, -1);
+  } else if (input === '.') {
+    if (amount.includes('.')) return;
+
+    amount = (amount || '0') + '.';
+  } else {
+    if (amount === '0') {
+      amount = '';
+    }
+
+    const [integerPart, decimalPart] = amount.split('.');
+
+    if (
+      decimalPart !== undefined
+        ? decimalPart.length >= 2
+        : integerPart.length >= 8
+    ) {
+      return;
+    }
+
+    amount += input;
+  }
+
+  state.form.amt = amount;
+
+  renderAmt();
+}
+
+/* ---------- transaction saving ---------- */
+
+export function saveTx() {
+  const amount = Math.round(
+    parseFloat(state.form.amt) * 100
+  ) / 100;
+
+  if (!(amount > 0)) {
+    wiggle($('#amt'));
+    return;
+  }
+
+  const note = $('#note').value.trim().slice(0, 60);
+  const date = $('#date').value || today();
+
+  const record = {
+    amount,
+    type: state.form.type,
+    cat: state.form.cat,
+    method: state.form.method,
+    note,
+    date
+  };
+
+  const wasEdit = !!state.form.editId;
+
+  if (wasEdit) {
+    const existing = state.items.find(
+      item => item.id === state.form.editId
+    );
+
+    if (existing) {
+      Object.assign(existing, record);
+    }
+  } else {
+    state.items.push({
+      id: uid(),
+      ts: Date.now(),
+      ...record
+    });
+  }
+
+  if (!persist()) return;
+
+  state.prefs.cat = state.form.cat;
+  state.prefs.method = state.form.method;
+  state.prefs.type = state.form.type;
+
+  savePrefs();
+
+  toast(
+    `${wasEdit ? 'Updated' : 'Saved'} ${money(amount)} · ${state.form.cat}`
+  );
+
+  resetForm();
+
+  if (wasEdit) {
+    showTab('hist');
+  } else {
+    renderForm();
+  }
+}
+
+/* ---------- transaction editing ---------- */
+
+export function startEdit(id) {
+  const item = state.items.find(
+    transaction => transaction.id === id
+  );
+
+  if (!item) return;
+
+  state.form.editId = id;
+  state.form.amt = String(item.amount);
+  state.form.type = item.type;
+  state.form.cat = item.cat;
+  state.form.method = item.method;
+
+  $('#note').value = item.note || '';
+  $('#date').value = item.date;
+
+  showTab('add');
+}
+
+/* ---------- transaction deletion ---------- */
+
+async function deleteTransaction() {
+  const result = await ask(
+    'Delete this transaction?',
+    'This cannot be undone.',
+    [
+      {
+        label: 'Delete',
+        v: 1,
+        cls: 'red'
+      },
+      CANCEL
+    ]
+  );
+
+  if (!result) return;
+
+  state.items = state.items.filter(
+    item => item.id !== state.form.editId
+  );
+
+  if (!persist()) return;
+
+  toast('Deleted');
+
+  resetForm();
+
+  showTab('hist');
+}
+
+/* ---------- event listeners ---------- */
+
+let initialized = false;
+
+export function setupTransactions() {
+  if (initialized) return;
+
+  initialized = true;
+
+  buildForm();
+
+  /* Tab navigation */
+
+  document.querySelector('.tabbar').addEventListener('click', event => {
+    const button = event.target.closest('[data-tab]');
+
+    if (button) {
+      showTab(button.dataset.tab);
+    }
+  });
+
+  /* Amount keypad */
+
+  $('#pad').addEventListener('click', event => {
+    const input = event.target.closest('[data-k]')?.dataset.k;
+
+    if (input) {
+      key(input);
+    }
+  });
+
+  /* Expense / income selection */
+
+  $('#typeSeg').addEventListener('click', event => {
+    const value = event.target.closest('[data-v]')?.dataset.v;
+
+    if (!value) return;
+
+    state.form.type = value;
+
+    renderForm();
+  });
+
+  /* Category selection */
+
+  $('#cats').addEventListener('click', event => {
+    const value = event.target.closest('[data-v]')?.dataset.v;
+
+    if (!value) return;
+
+    state.form.cat = value;
+
+    renderForm();
+  });
+
+  /* Payment method selection */
+
+  $('#meths').addEventListener('click', event => {
+    const value = event.target.closest('[data-v]')?.dataset.v;
+
+    if (!value) return;
+
+    state.form.method = value;
+
+    renderForm();
+  });
+
+  /* Note keyboard shortcut */
+
+  $('#note').addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.target.blur();
+
+      saveTx();
+    }
+  });
+
+  /* Save transaction */
+
+  $('#saveBtn').addEventListener('click', saveTx);
+
+  /* Cancel editing */
+
+  $('#editCancel').addEventListener('click', () => {
+    resetForm();
+    renderForm();
+  });
+
+  /* Delete transaction */
+
+  $('#delBtn').addEventListener('click', deleteTransaction);
+}
