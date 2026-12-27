@@ -1,3 +1,4 @@
+
 'use strict';
 
 import {
@@ -6,7 +7,8 @@ import {
   state,
   esc,
   savePrefs,
-  saveAuth
+  saveAuth,
+  applyTheme
 } from './core.js';
 
 import {
@@ -43,13 +45,150 @@ export function configureSettings({
   wipeData = onWipe;
 }
 
+/* ---------- profile editing state ---------- */
+
+let profileEditing = false;
+
 /* ---------- settings rendering ---------- */
 
 export function renderSet() {
   const auth = state.auth || {};
   const prefs = state.prefs;
+  const isDark = prefs.theme === 'dark';
 
   $('#v-set').innerHTML = `
+    <!-- Profile -->
+    <div class="gt">Profile</div>
+
+    <div class="profile-card">
+
+      ${
+        profileEditing
+          ? `
+            <div class="profile-edit-form">
+
+              <label for="setName">Full name</label>
+              <input
+                id="setName"
+                type="text"
+                value="${esc(auth.name || '')}"
+                maxlength="80"
+                autocomplete="name"
+                placeholder="Enter your full name"
+                required
+              >
+
+              <label for="setEmail">Email address</label>
+              <input
+                id="setEmail"
+                type="email"
+                value="${esc(auth.email || '')}"
+                autocomplete="email"
+                placeholder="Enter email address"
+                required
+              >
+
+              <div class="profile-edit-actions">
+                <button type="button" class="lnk" id="cancelProfile">
+                  Cancel
+                </button>
+
+                <button type="button" class="lnk" id="saveProfile">
+                  Save changes
+                </button>
+              </div>
+
+            </div>
+          `
+          : `
+            <button
+              type="button"
+              class="profile-edit-btn"
+              id="editProfile"
+              aria-label="Edit profile"
+              title="Edit profile"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="19"
+                height="19"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 20h9"/>
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/>
+              </svg>
+            </button>
+
+            <div class="profile-identity">
+              <div class="profile-avatar">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="27"
+                  height="27"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="8" r="4"/>
+                  <path d="M5 21a7 7 0 0 1 14 0"/>
+                </svg>
+              </div>
+
+              <div class="profile-name">
+                ${esc(auth.name || 'Your name')}
+              </div>
+
+              <div class="profile-email">
+                ${esc(auth.email || '')}
+              </div>
+            </div>
+          `
+      }
+
+    </div>
+
+    <!-- Appearance -->
+    <div class="gt">Appearance</div>
+
+    <div class="group">
+      <div class="row theme-row">
+        <div class="theme-info">
+          <span class="theme-label">Dark appearance</span>
+          <span class="theme-description">
+            ${isDark ? 'Dark mode is enabled' : 'Light mode is enabled'}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          class="theme-switch ${isDark ? 'active' : ''}"
+          id="themeToggle"
+          role="switch"
+          aria-checked="${isDark}"
+          aria-label="Toggle dark appearance"
+        >
+          <span class="theme-switch-track">
+            <span class="theme-switch-thumb">
+              ${isDark ? '☾' : '☀'}
+            </span>
+          </span>
+        </button>
+      </div>
+
+      <div class="foot">
+        Switch between light and dark appearance. Your preference
+        stays saved until you change it.
+      </div>
+    </div>
+
     <!-- Preferences -->
     <div class="gt">Preferences</div>
 
@@ -74,23 +213,6 @@ export function renderSet() {
             Never
           </option>
         </select>
-      </div>
-
-      <div class="row">
-        <label for="setEmail">Account email</label>
-      </div>
-
-      <div class="row">
-        <input
-          id="setEmail"
-          type="email"
-          value="${esc(auth.email || '')}"
-          autocomplete="email"
-        >
-
-        <button class="lnk" id="saveEmail">
-          Update
-        </button>
       </div>
     </div>
 
@@ -209,8 +331,6 @@ export function setupSettings() {
       toast('Auto-lock preference updated');
     }
 
-    /* ---------- biometric toggle ---------- */
-
     if (event.target.id === 'bioToggle') {
       const enabled = event.target.checked;
 
@@ -268,27 +388,82 @@ export function setupSettings() {
 
     switch (target.id) {
 
-      case 'saveEmail': {
-        const input = $('#setEmail');
-        const email = input.value.trim();
+      /* ---------- theme toggle ---------- */
+
+      case 'themeToggle': {
+        const oldTheme = state.prefs.theme;
+        const newTheme = oldTheme === 'dark' ? 'light' : 'dark';
+
+        state.prefs.theme = newTheme;
+        applyTheme(newTheme);
+
+        if (!savePrefs()) {
+          state.prefs.theme = oldTheme;
+          applyTheme(oldTheme);
+          renderSet();
+
+          toast('Could not save theme preference');
+          return;
+        }
+
+        renderSet();
+
+        toast(
+          newTheme === 'dark'
+            ? 'Dark mode enabled'
+            : 'Light mode enabled'
+        );
+
+        break;
+      }
+
+      /* ---------- profile editing ---------- */
+
+      case 'editProfile':
+        profileEditing = true;
+        renderSet();
+        $('#setName')?.focus();
+        break;
+
+      case 'cancelProfile':
+        profileEditing = false;
+        renderSet();
+        break;
+
+      case 'saveProfile': {
+        const nameInput = $('#setName');
+        const emailInput = $('#setEmail');
+
+        const name = nameInput.value.trim();
+        const email = emailInput.value.trim();
+
+        if (!name || name.length > 80) {
+          toast('Enter a valid name');
+          nameInput.focus();
+          return;
+        }
 
         if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           toast('Enter a valid email address');
+          emailInput.focus();
           return;
         }
 
         const oldAuth = { ...state.auth };
 
+        state.auth.name = name;
         state.auth.email = email;
 
         if (!saveAuth()) {
           state.auth = oldAuth;
-          toast('Could not update email');
+          toast('Could not update profile');
           return;
         }
 
-        toast('Email updated');
+        profileEditing = false;
         renderSet();
+        toast('Profile updated');
+
         break;
       }
 
@@ -311,6 +486,8 @@ export function setupSettings() {
       case 'importBackup':
         openImport();
         break;
+
+      /* ---------- delete all data ---------- */
 
       case 'wipeData': {
         const result = await ask(

@@ -1,20 +1,43 @@
 
 <!doctype html>
 <html lang="en">
-
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+
   <title>Expense Tracker</title>
+
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Expense">
-  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f6f8">
   <meta name="color-scheme" content="light dark">
   <meta name="format-detection" content="telephone=no">
+
+  <script>
+    (() => {
+      let theme = 'light';
+
+      try {
+        const prefs = JSON.parse(
+          localStorage.getItem('xt_prefs') || '{}'
+        );
+
+        if (prefs.theme === 'dark') {
+          theme = 'dark';
+        }
+      } catch {
+        theme = 'light';
+      }
+
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.style.colorScheme = theme;
+    })();
+  </script>
+
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="theme.css">
 </head>
 
 <body>
@@ -23,12 +46,51 @@
   <section id="setup" class="screen ps">
     <div class="logo">৳</div>
     <h1>Welcome</h1>
-    <p class="mut c" style="margin:0;max-width:300px">Everything stays on this device. Set up your lock to get started.</p>
+
+    <p class="mut c" style="margin:0;max-width:300px">
+      Everything stays on this device. Create your profile and secure your account.
+    </p>
 
     <form id="setupForm" class="fcard" autocomplete="off">
-      <input id="suEmail" type="email" placeholder="Email" required autocapitalize="off" autocorrect="off" spellcheck="false">
-      <input id="suPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4-digit PIN" required>
-      <input id="suPin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Confirm PIN" required>
+      <input
+        id="suName"
+        type="text"
+        placeholder="Full name"
+        maxlength="80"
+        autocomplete="name"
+        required
+      >
+
+      <input
+        id="suEmail"
+        type="email"
+        placeholder="Email"
+        required
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
+        autocomplete="email"
+      >
+
+      <input
+        id="suPin"
+        type="password"
+        inputmode="numeric"
+        pattern="[0-9]*"
+        maxlength="4"
+        placeholder="4-digit PIN"
+        required
+      >
+
+      <input
+        id="suPin2"
+        type="password"
+        inputmode="numeric"
+        pattern="[0-9]*"
+        maxlength="4"
+        placeholder="Confirm PIN"
+        required
+      >
 
       <label class="sw" id="suBioRow" hidden>
         <span>Enable Touch ID / Face ID</span>
@@ -36,30 +98,100 @@
       </label>
 
       <div class="msg" id="suMsg"></div>
-      <button class="primary" type="submit" style="margin-top:0">Create &amp; Continue</button>
+
+      <button class="primary" type="submit" style="margin-top:0">
+        Create &amp; Continue
+      </button>
     </form>
   </section>
 
-  <!-- LOCK -->
-  <section id="lock" class="screen ps">
+  <!-- EXISTING ACCOUNT PROFILE COMPLETION -->
+  <section id="profileSetup" class="screen ps" hidden>
     <div class="logo">৳</div>
-    <h1>Expense Tracker</h1>
-    <p class="mut" id="lkEmail" style="margin:0"></p>
-    <button class="primary big" id="bioBtn">Unlock with Touch ID / Face ID</button>
+    <h1>Complete your profile</h1>
 
-    <div id="pinArea" hidden>
-      <div class="dots" id="dots">
-        <i></i>
-        <i></i>
-        <i></i>
-        <i></i>
+    <p class="mut c" style="margin:0;max-width:300px">
+      Before continuing, tell us your name. It will appear when you unlock Expense Tracker.
+    </p>
+
+    <form id="profileSetupForm" class="fcard" autocomplete="off">
+      <input
+        id="profileSetupName"
+        type="text"
+        placeholder="Full name"
+        maxlength="80"
+        autocomplete="name"
+        required
+      >
+
+      <div class="msg" id="profileSetupMsg"></div>
+
+      <button class="primary" type="submit" style="margin-top:0">
+        Save &amp; Continue
+      </button>
+    </form>
+  </section>
+
+  <!-- PREMIUM LOCK SCREEN -->
+  <section id="lock" class="screen ps">
+
+    <div class="lock-brand">
+      <div class="logo">৳</div>
+
+      <div class="lock-brand-name">
+        Expense Tracker
       </div>
-      <div class="pad lkpad" id="lkPad"></div>
+
+      <div class="lock-brand-caption">
+        YOUR PERSONAL FINANCES
+      </div>
     </div>
 
-    <div class="msg" id="lkMsg"></div>
-    <button class="link" id="modeBtn">Use PIN</button>
-    <button class="link sm" id="forgot">Forgot PIN?</button>
+    <div class="lock-greeting">
+      <h1 id="lkEmail"></h1>
+    </div>
+
+    <div class="lock-auth">
+
+      <button class="primary big" id="bioBtn">
+        Unlock with Touch ID / Face ID
+      </button>
+
+      <div id="pinArea" hidden>
+
+        <div class="lock-pin-label">
+          Enter your PIN
+        </div>
+
+        <div class="dots" id="dots">
+          <i></i>
+          <i></i>
+          <i></i>
+          <i></i>
+        </div>
+
+        <div class="pad lkpad" id="lkPad"></div>
+
+      </div>
+
+      <div class="msg" id="lkMsg"></div>
+
+      <div class="lock-links">
+        <button class="link" id="modeBtn">
+          Use PIN
+        </button>
+
+        <button class="link sm" id="forgot">
+          Forgot PIN?
+        </button>
+      </div>
+
+    </div>
+
+    <div class="lock-footer">
+      Your financial data stays securely on this device.
+    </div>
+
   </section>
 
   <!-- MAIN APP -->
@@ -67,6 +199,7 @@
     <div class="wrap">
       <div id="views">
 
+        <!-- ADD TRANSACTION -->
         <div class="view" id="v-add">
           <div id="sumAdd"></div>
 
@@ -89,33 +222,71 @@
           <div class="chips" id="meths"></div>
 
           <div class="row2">
-            <input id="note" placeholder="Note (optional)" maxlength="60" enterkeyhint="done" autocomplete="off">
+            <input
+              id="note"
+              placeholder="Note (optional)"
+              maxlength="60"
+              enterkeyhint="done"
+              autocomplete="off"
+            >
+
             <input id="date" type="date">
           </div>
 
           <div class="pad" id="pad"></div>
-          <button class="primary" id="saveBtn">Save</button>
-          <button class="danger" id="delBtn" hidden>Delete transaction</button>
+
+          <button class="primary" id="saveBtn">
+            Save
+          </button>
+
+          <button class="danger" id="delBtn" hidden>
+            Delete transaction
+          </button>
         </div>
 
+        <!-- HISTORY -->
         <div class="view" id="v-hist"></div>
+
+        <!-- SETTINGS -->
         <div class="view" id="v-set"></div>
 
       </div>
 
+      <!-- BOTTOM NAVIGATION -->
       <nav class="tabbar">
-        <button data-tab="add"><b>＋</b>Add</button>
-        <button data-tab="hist"><b>☰</b>History</button>
-        <button data-tab="set"><b>⚙︎</b>Settings</button>
+        <button data-tab="add">
+          <b>＋</b>
+          Add
+        </button>
+
+        <button data-tab="hist">
+          <b>☰</b>
+          History
+        </button>
+
+        <button data-tab="set">
+          <b>⚙︎</b>
+          Settings
+        </button>
       </nav>
+
     </div>
   </section>
 
-  <input type="file" id="fileIn" accept=".json,.csv,application/json,text/csv,text/plain" hidden>
+  <!-- FILE IMPORT -->
+  <input
+    type="file"
+    id="fileIn"
+    accept=".json,.csv,application/json,text/csv,text/plain"
+    hidden
+  >
+
+  <!-- GLOBAL UI -->
   <div id="sheet"></div>
   <div id="toast"></div>
 
+  <!-- APPLICATION -->
   <script type="module" src="app.js"></script>
-</body>
 
+</body>
 </html>

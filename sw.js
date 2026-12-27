@@ -1,12 +1,13 @@
 
 'use strict';
 
-const CACHE_NAME = 'expense-v6';
+const CACHE_NAME = 'expense-v7';
 
 const APP_FILES = [
   './',
   './index.html',
   './styles.css',
+  './theme.css',
   './app.js',
 
   './js/core.js',

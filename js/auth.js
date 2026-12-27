@@ -40,6 +40,14 @@ export function configureAuth({ resetForm, showTab }) {
 
 let pinInitialized = false;
 
+/* ---------- profile validation ---------- */
+
+function validName(value) {
+  return typeof value === 'string'
+    && value.trim().length >= 1
+    && value.trim().length <= 80;
+}
+
 /* ---------- PIN interface ---------- */
 
 function updateDots() {
@@ -97,7 +105,9 @@ export function showLock() {
   updateDots();
 
   $('#lkMsg').textContent = '';
-  $('#lkEmail').textContent = state.auth.email;
+  $('#lkEmail').textContent =
+    `Welcome back, ${state.auth.name.trim()}`;
+
   $('#bioBtn').hidden = !state.auth.bio;
 
   setPinMode(!state.auth.bio);
@@ -226,15 +236,23 @@ export function setupAuth() {
     }
   });
 
+  /* ---------- new account creation ---------- */
+
   $('#setupForm').addEventListener('submit', async event => {
     event.preventDefault();
 
+    const name = $('#suName').value.trim();
     const email = $('#suEmail').value.trim();
     const pin1 = $('#suPin').value;
     const pin2 = $('#suPin2').value;
     const message = $('#suMsg');
 
     message.textContent = '';
+
+    if (!validName(name)) {
+      $('#suName').focus();
+      return message.textContent = 'Enter your full name';
+    }
 
     if (!/^\S+@\S+\.\S+$/.test(email)) {
       return message.textContent = 'Enter a valid email';
@@ -270,7 +288,12 @@ export function setupAuth() {
 
       const previousAuth = state.auth;
 
-      state.auth = { email, salt, hash };
+      state.auth = {
+        name,
+        email,
+        salt,
+        hash
+      };
 
       if (bio) state.auth.bio = bio;
 
@@ -287,6 +310,40 @@ export function setupAuth() {
         error.message || 'Could not create secure PIN protection. Please try again.';
     }
   });
+
+  /* ---------- existing account profile completion ---------- */
+
+  $('#profileSetupForm').addEventListener('submit', event => {
+    event.preventDefault();
+
+    const name = $('#profileSetupName').value.trim();
+    const message = $('#profileSetupMsg');
+
+    message.textContent = '';
+
+    if (!validName(name)) {
+      message.textContent = 'Enter your full name';
+      $('#profileSetupName').focus();
+      return;
+    }
+
+    const previousAuth = { ...state.auth };
+
+    state.auth = {
+      ...state.auth,
+      name
+    };
+
+    if (!saveAuth()) {
+      state.auth = previousAuth;
+      message.textContent = 'Could not save your profile. Please try again.';
+      return;
+    }
+
+    showLock();
+  });
+
+  /* ---------- PIN keypad ---------- */
 
   buildPad(
     $('#lkPad'),
@@ -310,6 +367,8 @@ export function setupAuth() {
       tryPin();
     }
   });
+
+  /* ---------- biometric unlock ---------- */
 
   $('#bioBtn').addEventListener('click', async () => {
     $('#lkMsg').textContent = '';
@@ -338,6 +397,8 @@ export function setupAuth() {
 
     checkLockout();
   });
+
+  /* ---------- forgotten PIN ---------- */
 
   $('#forgot').addEventListener('click', async () => {
     const result = await ask(
@@ -404,9 +465,20 @@ export function initializeAccount() {
 
   if (!state.auth || !state.auth.hash) {
     show('setup');
-  } else {
-    showLock();
+    return;
   }
+
+  /* Existing accounts must complete their profile first. */
+
+  if (!validName(state.auth.name)) {
+    $('#profileSetupName').value = '';
+    $('#profileSetupMsg').textContent = '';
+
+    show('profileSetup');
+    return;
+  }
+
+  showLock();
 }
 
 /* ---------- change PIN dialog ---------- */

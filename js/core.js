@@ -112,6 +112,7 @@ export const state = {
     incomeCat: 'Job',
     method: 'Cash',
     type: 'expense',
+    theme: 'light',
     autolock: 30,
     lastBackup: 0,
     fails: 0,
@@ -139,6 +140,35 @@ export const state = {
   hiddenAt: 0,
   cdTimer: null
 };
+
+/* ---------- theme system ---------- */
+
+if (!['light', 'dark'].includes(state.prefs.theme)) {
+  state.prefs.theme = 'light';
+}
+
+export function applyTheme(theme = state.prefs.theme) {
+  const selectedTheme = theme === 'dark' ? 'dark' : 'light';
+
+  state.prefs.theme = selectedTheme;
+
+  document.documentElement.dataset.theme = selectedTheme;
+  document.documentElement.style.colorScheme = selectedTheme;
+
+  const themeColor = selectedTheme === 'dark'
+    ? '#17191d'
+    : '#f5f6f8';
+
+  document.querySelectorAll('meta[name="theme-color"]').forEach(meta => {
+    meta.setAttribute('content', themeColor);
+    meta.removeAttribute('media');
+  });
+
+  return selectedTheme;
+}
+
+/* Apply the saved theme immediately during module initialization. */
+applyTheme();
 
 /* ---------- persistence shortcuts ---------- */
 
