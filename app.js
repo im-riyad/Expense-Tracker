@@ -122,27 +122,35 @@
   const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   const rnd = n => crypto.getRandomValues(new Uint8Array(n));
 
+  function hasSecureCrypto() {
+    return !!(
+      window.isSecureContext
+      && window.crypto
+      && crypto.subtle
+    );
+  }
+
   async function hashPin(pin, salt) {
-    if (window.crypto && crypto.subtle) {
-      const k = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveBits']);
-
-      return b64(await crypto.subtle.deriveBits({
-        name: 'PBKDF2',
-        salt: unb64(salt),
-        iterations: 150000,
-        hash: 'SHA-256'
-      }, k, 256));
+    if (!hasSecureCrypto()) {
+      throw new Error('Secure PIN protection requires HTTPS or localhost.');
     }
 
-    let h = 2166136261;
-    const s = salt + pin;
+    const key = await crypto.subtle.importKey(
+      'raw',
+      enc.encode(pin),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
 
-    for (let i = 0; i < s.length; i++) {
-      h ^= s.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
+    const bits = await crypto.subtle.deriveBits({
+      name: 'PBKDF2',
+      salt: unb64(salt),
+      iterations: 150000,
+      hash: 'SHA-256'
+    }, key, 256);
 
-    return 'f' + (h >>> 0);
+    return b64(bits);
   }
 
   async function bioSupported() {
@@ -265,26 +273,40 @@
       return m.textContent = 'PINs do not match';
     }
 
-    let bio = null;
-    let note = '';
-
-    if ($('#suBio').checked && bioAvail) {
-      try {
-        bio = await bioRegister(email);
-      } catch (err) {
-        note = 'Face ID / Touch ID not enabled – you can retry in Settings.';
-      }
+    if (!hasSecureCrypto()) {
+      return m.textContent = 'Secure PIN protection requires HTTPS or localhost.';
     }
 
-    const salt = b64(rnd(16));
+    try {
+      let bio = null;
+      let note = '';
 
-    auth = { email, salt, hash: await hashPin(p1, salt) };
+      if ($('#suBio').checked && bioAvail) {
+        try {
+          bio = await bioRegister(email);
+        } catch {
+          note = 'Face ID / Touch ID not enabled – you can retry in Settings.';
+        }
+      }
 
-    if (bio) auth.bio = bio;
-    if (!saveAuth()) return;
+      const salt = b64(rnd(16));
+      const hash = await hashPin(p1, salt);
 
-    if (note) toast(note);
-    unlock();
+      const previousAuth = auth;
+      auth = { email, salt, hash };
+
+      if (bio) auth.bio = bio;
+
+      if (!saveAuth()) {
+        auth = previousAuth;
+        return;
+      }
+
+      if (note) toast(note);
+      unlock();
+    } catch (error) {
+      m.textContent = error.message || 'Could not create secure PIN protection. Please try again.';
+    }
   });
 
   /* ---------- lock ---------- */
@@ -343,37 +365,45 @@
   }
 
   async function tryPin() {
-    if (prefs.lockUntil > Date.now()) return checkLockout();
+    if (busy || prefs.lockUntil > Date.now()) {
+      return checkLockout();
+    }
 
     busy = true;
 
-    const h = await hashPin(pinBuf, auth.salt);
-
+    const submittedPin = pinBuf;
     pinBuf = '';
     updateDots();
-    busy = false;
 
-    if (h === auth.hash) {
-      prefs.fails = 0;
-      prefs.lockUntil = 0;
-      savePrefs();
-      unlock();
-    } else {
-      prefs.fails++;
+    try {
+      const hash = await hashPin(submittedPin, auth.salt);
 
-      if (prefs.fails % 5 === 0) {
-        prefs.lockUntil = Date.now()
-          + Math.min(30000 * Math.pow(2, prefs.fails / 5 - 1), 900000);
-      }
-
-      savePrefs();
-      wiggle($('#dots'));
-
-      if (prefs.lockUntil > Date.now()) {
-        checkLockout();
+      if (hash === auth.hash) {
+        prefs.fails = 0;
+        prefs.lockUntil = 0;
+        savePrefs();
+        unlock();
       } else {
-        $('#lkMsg').textContent = `Wrong PIN · ${5 - prefs.fails % 5} tries left`;
+        prefs.fails++;
+
+        if (prefs.fails % 5 === 0) {
+          prefs.lockUntil = Date.now()
+            + Math.min(30000 * Math.pow(2, prefs.fails / 5 - 1), 900000);
+        }
+
+        savePrefs();
+        wiggle($('#dots'));
+
+        if (prefs.lockUntil > Date.now()) {
+          checkLockout();
+        } else {
+          $('#lkMsg').textContent = `Wrong PIN · ${5 - prefs.fails % 5} tries left`;
+        }
       }
+    } catch (error) {
+      $('#lkMsg').textContent = error.message || 'PIN verification failed. Please reload and try again.';
+    } finally {
+      busy = false;
     }
   }
 
@@ -979,20 +1009,37 @@
       const o = $('#oldPin').value;
       const n = $('#newPin').value;
 
+      if (!/^\d{4}$/.test(o)) {
+        return toast('Enter your current 4-digit PIN');
+      }
+
       if (!/^\d{4}$/.test(n)) {
         return toast('New PIN must be 4 digits');
       }
 
-      if (await hashPin(o, auth.salt) !== auth.hash) {
-        return toast('Current PIN is wrong');
+      try {
+        const currentHash = await hashPin(o, auth.salt);
+
+        if (currentHash !== auth.hash) {
+          return toast('Current PIN is wrong');
+        }
+
+        const previousAuth = { ...auth };
+        const salt = b64(rnd(16));
+        const hash = await hashPin(n, salt);
+
+        auth = { ...auth, salt, hash };
+
+        if (!saveAuth()) {
+          auth = previousAuth;
+          return;
+        }
+
+        toast('PIN changed');
+        return renderSet();
+      } catch (error) {
+        return toast(error.message || 'Could not update PIN. Please try again.');
       }
-
-      auth.salt = b64(rnd(16));
-      auth.hash = await hashPin(n, auth.salt);
-      saveAuth();
-
-      toast('PIN changed');
-      return renderSet();
     }
 
     if (act === 'erase') {
@@ -1303,6 +1350,23 @@
     $('#suBioRow').hidden = !bioAvail;
 
     if (bioAvail) $('#suBio').checked = true;
+
+    const legacyAccount = (
+      auth
+      && typeof auth.hash === 'string'
+      && /^f\d{1,10}$/.test(auth.hash)
+    );
+
+    if (legacyAccount) {
+      const previousEmail = auth.email || '';
+
+      localStorage.removeItem(K.auth);
+      auth = null;
+
+      $('#suEmail').value = previousEmail;
+      $('#suMsg').textContent =
+        'Security update: please create a new PIN. Your transactions and settings are preserved.';
+    }
 
     if (!auth || !auth.hash) {
       show('setup');
