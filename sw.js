@@ -1,36 +1,68 @@
-// Optional offline cache for Taka Tracker. Keep next to index.html.
-const C = 'taka-v2';
+const CACHE_NAME = 'taka-v4';
+const APP_FILES = [
+  './',
+  './index.html',
+  './styles.css',
+  './app.js'
+];
 
-self.addEventListener('install', e => {
-  e.waitUntil(
-    caches.open(C)
-      .then(c => c.addAll(['./', './index.html', './style.css', './app.js']))
+self.addEventListener('install', event => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(cache => cache.addAll(APP_FILES))
       .then(() => self.skipWaiting())
   );
 });
 
-self.addEventListener('activate', e => {
-  e.waitUntil(
+self.addEventListener('activate', event => {
+  event.waitUntil(
     caches.keys()
-      .then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k))))
+      .then(keys =>
+        Promise.all(
+          keys
+            .filter(key => key !== CACHE_NAME)
+            .map(key => caches.delete(key))
+        )
+      )
       .then(() => self.clients.claim())
   );
 });
 
-self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+self.addEventListener('fetch', event => {
+  const request = event.request;
 
-  e.respondWith(
-    caches.open(C).then(async c => {
-      const hit = await c.match(e.request, { ignoreSearch: true });
-      const net = fetch(e.request)
-        .then(n => {
-          if (n.ok) c.put(e.request, n.clone());
-          return n;
-        })
-        .catch(() => null);
+  if (request.method !== 'GET') return;
 
-      return hit || (await net) || c.match('./index.html');
+  const url = new URL(request.url);
+
+  if (url.origin !== self.location.origin) return;
+
+  event.respondWith(
+    caches.open(CACHE_NAME).then(async cache => {
+      const cached = await cache.match(request, {
+        ignoreSearch: true
+      });
+
+      if (cached) return cached;
+
+      try {
+        const response = await fetch(request);
+
+        if (response.ok) {
+          await cache.put(request, response.clone());
+        }
+
+        return response;
+      } catch {
+        if (request.mode === 'navigate') {
+          return cache.match('./index.html');
+        }
+
+        return new Response('Offline', {
+          status: 503,
+          statusText: 'Service Unavailable'
+        });
+      }
     })
   );
 });
