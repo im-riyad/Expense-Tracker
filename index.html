@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Taka Tracker</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Taka">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+
+  <!-- FIRST-LAUNCH SETUP -->
+  <section id="setup" class="screen ps">
+    <div class="logo">৳</div>
+    <h1>Welcome</h1>
+    <p class="mut c" style="margin:0;max-width:300px">Everything stays on this device. Set up your lock to get started.</p>
+
+    <form id="setupForm" class="fcard" autocomplete="off">
+      <input id="suEmail" type="email" placeholder="Email" required autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input id="suPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4-digit PIN" required>
+      <input id="suPin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Confirm PIN" required>
+
+      <label class="sw" id="suBioRow" hidden>
+        <span>Enable Touch ID / Face ID</span>
+        <input type="checkbox" id="suBio">
+      </label>
+
+      <div class="msg" id="suMsg"></div>
+      <button class="primary" type="submit" style="margin-top:0">Create &amp; Continue</button>
+    </form>
+  </section>
+
+  <!-- LOCK -->
+  <section id="lock" class="screen ps">
+    <div class="logo">৳</div>
+    <h1>Taka Tracker</h1>
+    <p class="mut" id="lkEmail" style="margin:0"></p>
+    <button class="primary big" id="bioBtn">Unlock with Touch ID / Face ID</button>
+
+    <div id="pinArea" hidden>
+      <div class="dots" id="dots">
+        <i></i>
+        <i></i>
+        <i></i>
+        <i></i>
+      </div>
+      <div class="pad lkpad" id="lkPad"></div>
+    </div>
+
+    <div class="msg" id="lkMsg"></div>
+    <button class="link" id="modeBtn">Use PIN</button>
+    <button class="link sm" id="forgot">Forgot PIN?</button>
+  </section>
+
+  <!-- MAIN APP -->
+  <section id="main" class="screen">
+    <div class="wrap">
+      <div id="views">
+
+        <div class="view" id="v-add">
+          <div id="sumAdd"></div>
+
+          <div class="editbar" id="editBar" hidden>
+            <span>Editing transaction</span>
+            <button id="editCancel">Cancel</button>
+          </div>
+
+          <div class="seg" id="typeSeg">
+            <button data-v="expense">Expense</button>
+            <button data-v="income">Income</button>
+          </div>
+
+          <div class="amt">
+            <span class="cur">৳</span>
+            <span id="amt" class="empty">0</span>
+          </div>
+
+          <div class="chips" id="cats"></div>
+          <div class="chips" id="meths"></div>
+
+          <div class="row2">
+            <input id="note" placeholder="Note (optional)" maxlength="60" enterkeyhint="done" autocomplete="off">
+            <input id="date" type="date">
+          </div>
+
+          <div class="pad" id="pad"></div>
+          <button class="primary" id="saveBtn">Save</button>
+          <button class="danger" id="delBtn" hidden>Delete transaction</button>
+        </div>
+
+        <div class="view" id="v-hist"></div>
+        <div class="view" id="v-set"></div>
+
+      </div>
+
+      <nav class="tabbar">
+        <button data-tab="add"><b>＋</b>Add</button>
+        <button data-tab="hist"><b>☰</b>History</button>
+        <button data-tab="set"><b>⚙︎</b>Settings</button>
+      </nav>
+    </div>
+  </section>
+
+  <input type="file" id="fileIn" accept=".json,.csv,application/json,text/csv,text/plain" hidden>
+  <div id="sheet"></div>
+  <div id="toast"></div>
+
+  <script src="app.js"></script>
+  <script src="sjw.js"></script>
+
+</body>
+
+</html>
