@@ -1,12 +1,25 @@
 
-const CACHE_NAME = 'expense-v5';
+'use strict';
+
+const CACHE_NAME = 'expense-v6';
 
 const APP_FILES = [
   './',
   './index.html',
   './styles.css',
-  './app.js'
+  './app.js',
+
+  './js/core.js',
+  './js/crypto.js',
+  './js/ui.js',
+  './js/auth.js',
+  './js/transactions.js',
+  './js/history.js',
+  './js/settings.js',
+  './js/backup.js'
 ];
+
+/* ---------- installation ---------- */
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -15,6 +28,8 @@ self.addEventListener('install', event => {
       .then(() => self.skipWaiting())
   );
 });
+
+/* ---------- activation ---------- */
 
 self.addEventListener('activate', event => {
   event.waitUntil(
@@ -29,6 +44,8 @@ self.addEventListener('activate', event => {
       .then(() => self.clients.claim())
   );
 });
+
+/* ---------- request handling ---------- */
 
 self.addEventListener('fetch', event => {
   const request = event.request;
@@ -55,6 +72,7 @@ self.addEventListener('fetch', event => {
         }
 
         return response;
+
       } catch {
         if (request.mode === 'navigate') {
           return cache.match('./index.html');
