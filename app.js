@@ -1014,38 +1014,34 @@
     if (tab === 'set') renderSet();
   }
 
-  async function out(name, text, type) {
+  function out(name, text, type) {
     noLockUntil = Date.now() + 120000;
 
-    const blob = new Blob([
-      name.endsWith('.csv') ? '\ufeff' + text : text
-    ], { type });
-
-    const file = new File([blob], name, { type });
-
     try {
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: name });
-        markBackup();
-        return;
-      }
-    } catch (e) {
-      if (e && e.name === 'AbortError') return;
-    }
+      const content = name.endsWith('.csv')
+        ? '\ufeff' + text
+        : text;
 
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
+      const blob = new Blob([content], { type });
+      const url = URL.createObjectURL(blob);
 
-    document.body.appendChild(a);
-    a.click();
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.style.display = 'none';
 
-    setTimeout(() => {
-      URL.revokeObjectURL(a.href);
+      document.body.appendChild(a);
+      a.click();
       a.remove();
-    }, 4000);
 
-    markBackup();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+
+      markBackup();
+      toast('Backup export started');
+    } catch (err) {
+      console.error('Backup export failed:', err);
+      toast('Could not export backup');
+    }
   }
 
   function exportJSON() {
@@ -1100,7 +1096,7 @@
     out(
       `taka-backup-${today()}.csv`,
       rows.map(r => r.map(csvCell).join(',')).join('\r\n'),
-      'text/csv'
+      'text/csv;charset=utf-8'
     );
   }
 
