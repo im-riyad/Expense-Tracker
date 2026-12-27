@@ -5,10 +5,10 @@ import {
   $,
   K,
   CATS,
+  INCOME_CATS,
   METHODS,
   state,
   today,
-  uid,
   persist,
   savePrefs
 } from './core.js';
@@ -50,7 +50,6 @@ async function out(blob, filename) {
 
     markBackup();
     toast('Backup downloaded');
-
   } catch (error) {
     console.error('Backup export failed:', error);
     toast('Could not export backup');
@@ -184,12 +183,39 @@ function parseCSV(text) {
     });
 }
 
+/* ---------- duplicate detection ---------- */
+
+function transactionKey(item) {
+  return JSON.stringify([
+    item.date,
+    item.type,
+    Number(item.amount),
+    item.cat,
+    item.method,
+    item.note
+  ]);
+}
+
+function stableId(item) {
+  const value = transactionKey(item);
+
+  let hash = 2166136261;
+
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return 'csv-' + (hash >>> 0).toString(36);
+}
+
 /* ---------- import normalization ---------- */
 
 function normalize(items) {
   if (!Array.isArray(items)) return [];
 
-  const categories = CATS.map(item => item[0]);
+  const expenseCategories = CATS.map(item => item[0]);
+  const incomeCategories = INCOME_CATS.map(item => item[0]);
   const methods = METHODS.map(item => item[0]);
 
   return items
@@ -220,27 +246,39 @@ function normalize(items) {
         return null;
       }
 
-      const rawCategory = item.cat ?? item.category;
-      const rawTimestamp = item.ts ?? item.created;
+      const type = item.type === 'income'
+        ? 'income'
+        : 'expense';
 
-      const category = categories.includes(rawCategory)
+      const rawCategory = item.cat ?? item.category;
+
+      const validCategories = type === 'income'
+        ? incomeCategories
+        : expenseCategories;
+
+      const category = validCategories.includes(rawCategory)
         ? rawCategory
-        : 'Other';
+        : type === 'income'
+          ? 'Job'
+          : 'Other';
 
       const method = methods.includes(item.method)
         ? item.method
         : 'Cash';
 
-      return {
-        id: String(item.id || uid()),
-        ts: Number(rawTimestamp) || Date.now(),
+      const transaction = {
+        ts: Number(item.ts ?? item.created) || Date.now(),
         amount,
-        type: item.type === 'income' ? 'income' : 'expense',
+        type,
         cat: category,
         method,
         note: String(item.note || ''),
         date
       };
+
+      transaction.id = String(item.id || stableId(transaction));
+
+      return transaction;
     })
     .filter(Boolean);
 }
@@ -254,7 +292,6 @@ async function importFile(file) {
 
   try {
     const text = await file.text();
-
     let imported;
 
     if (
@@ -304,16 +341,29 @@ async function importFile(file) {
       state.items = imported;
     } else {
       const existingIds = new Set(
-        state.items.map(item => item.id)
+        state.items.map(item => String(item.id))
+      );
+
+      const existingKeys = new Set(
+        state.items.map(transactionKey)
       );
 
       const additions = [];
 
       for (const item of imported) {
-        if (existingIds.has(item.id)) continue;
+        const id = String(item.id);
+        const key = transactionKey(item);
+
+        if (
+          existingIds.has(id)
+          || existingKeys.has(key)
+        ) {
+          continue;
+        }
 
         additions.push(item);
-        existingIds.add(item.id);
+        existingIds.add(id);
+        existingKeys.add(key);
       }
 
       if (!additions.length) {
@@ -341,7 +391,6 @@ async function importFile(file) {
     document.dispatchEvent(
       new CustomEvent('expense-data-changed')
     );
-
   } catch (error) {
     toast(
       error instanceof SyntaxError
