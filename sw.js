@@ -1,4 +1,6 @@
-const CACHE_NAME = 'taka-v4';
+
+const CACHE_NAME = 'expense-v5';
+
 const APP_FILES = [
   './',
   './index.html',

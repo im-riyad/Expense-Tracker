@@ -1,3 +1,4 @@
+
 (()=>{
   'use strict';
 
@@ -160,7 +161,7 @@
     const cred = await navigator.credentials.create({
       publicKey: {
         challenge: rnd(32),
-        rp: { name: 'Taka Tracker' },
+        rp: { name: 'Expense Tracker' },
         user: {
           id: rnd(16),
           name: email,
@@ -1046,7 +1047,7 @@
 
   function exportJSON() {
     out(
-      `taka-backup-${today()}.json`,
+      `expense-backup-${today()}.json`,
       JSON.stringify({
         app: 'taka-tracker',
         version: 1,
@@ -1094,7 +1095,7 @@
       });
 
     out(
-      `taka-backup-${today()}.csv`,
+      `expense-backup-${today()}.csv`,
       rows.map(r => r.map(csvCell).join(',')).join('\r\n'),
       'text/csv;charset=utf-8'
     );
@@ -1261,8 +1262,8 @@
 
     try {
       const mf = {
-        name: 'Taka Tracker',
-        short_name: 'Taka',
+        name: 'Expense Tracker',
+        short_name: 'Expense',
         display: 'standalone',
         background_color: '#f2f2f7',
         theme_color: '#0a84ff',
