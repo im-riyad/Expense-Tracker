@@ -1,12 +1,12 @@
+
 'use strict';
 
 /*
- * Keep this cache version in sync with each deploy that changes
- * application files or offline dependencies.
+ * Keep this cache version in sync with each deploy
+ * that changes application files or offline dependencies.
  */
-const CACHE_NAME = 'expensetracker-v8';
+const CACHE_NAME = 'expensetracker-v9';
 
-/* Older cache names used by previous versions of this app. */
 const LEGACY_CACHE_NAMES = [
   'expense-v7',
   'expense-v6',
@@ -29,6 +29,7 @@ const APP_FILES = [
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/maskable-512.png',
 
   './js/core.js',
   './js/crypto.js',
