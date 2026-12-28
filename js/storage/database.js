@@ -2,7 +2,7 @@
 'use strict';
 
 const DB_NAME = 'expense-tracker';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 export const STORES = Object.freeze({
   TRANSACTIONS: 'transactions',
@@ -85,7 +85,7 @@ const SCHEMA = {
   }
 };
 
-/* ---------- schema upgrade helpers ---------- */
+/* ---------- schema validation ---------- */
 
 function ensureStore(db, transaction, name, definition) {
   let store;
@@ -108,16 +108,21 @@ function ensureStore(db, transaction, name, definition) {
   }
 
   for (const indexDefinition of definition.indexes) {
-    const { name: indexName, keyPath, unique = false } =
-      indexDefinition;
+    const {
+      name: indexName,
+      keyPath,
+      unique = false,
+      multiEntry = false
+    } = indexDefinition;
 
     if (store.indexNames.contains(indexName)) {
-      const existingIndex = store.index(indexName);
+      const existing = store.index(indexName);
 
       if (
-        JSON.stringify(existingIndex.keyPath) !==
+        JSON.stringify(existing.keyPath) !==
           JSON.stringify(keyPath) ||
-        existingIndex.unique !== unique
+        existing.unique !== unique ||
+        existing.multiEntry !== multiEntry
       ) {
         throw new Error(
           `Incompatible database index: ${name}.${indexName}`
@@ -127,15 +132,18 @@ function ensureStore(db, transaction, name, definition) {
       continue;
     }
 
-    store.createIndex(indexName, keyPath, { unique });
+    store.createIndex(indexName, keyPath, {
+      unique,
+      multiEntry
+    });
   }
 
   return store;
 }
 
 function upgradeSchema(db, transaction) {
-  for (const [storeName, definition] of Object.entries(SCHEMA)) {
-    ensureStore(db, transaction, storeName, definition);
+  for (const [name, definition] of Object.entries(SCHEMA)) {
+    ensureStore(db, transaction, name, definition);
   }
 }
 
@@ -158,16 +166,20 @@ export function openDatabase() {
     let upgradeError = null;
 
     request.onupgradeneeded = event => {
-      const db = event.target.result;
-      const transaction = request.transaction;
-
       try {
-        upgradeSchema(db, transaction);
+        upgradeSchema(
+          event.target.result,
+          request.transaction
+        );
       } catch (error) {
         upgradeError = error;
-        console.error('Database schema upgrade failed:', error);
 
-        transaction.abort();
+        console.error(
+          'Database schema upgrade failed:',
+          error
+        );
+
+        request.transaction.abort();
       }
     };
 
@@ -198,7 +210,7 @@ export function openDatabase() {
 
     request.onblocked = () => {
       console.warn(
-        'Database upgrade is blocked by another open connection. Close other application tabs.'
+        'Database upgrade is blocked. Close other ExpenseTracker tabs.'
       );
     };
   });
@@ -206,7 +218,7 @@ export function openDatabase() {
   return databasePromise;
 }
 
-/* ---------- transaction helpers ---------- */
+/* ---------- request helpers ---------- */
 
 export function requestToPromise(request) {
   return new Promise((resolve, reject) => {
@@ -246,22 +258,39 @@ export function transactionDone(transaction) {
 export async function getDatabaseInfo() {
   const db = await openDatabase();
 
-  const schema = {};
+  try {
+    const schema = {};
 
-  for (const storeName of db.objectStoreNames) {
-    const transaction = db.transaction(storeName, 'readonly');
-    const store = transaction.objectStore(storeName);
+    for (const storeName of db.objectStoreNames) {
+      const transaction = db.transaction(
+        storeName,
+        'readonly'
+      );
 
-    schema[storeName] = {
-      keyPath: store.keyPath,
-      indexes: Array.from(store.indexNames)
+      const store = transaction.objectStore(storeName);
+
+      schema[storeName] = {
+        keyPath: store.keyPath,
+        indexes: Array.from(store.indexNames, indexName => {
+          const index = store.index(indexName);
+
+          return {
+            name: index.name,
+            keyPath: index.keyPath,
+            unique: index.unique,
+            multiEntry: index.multiEntry
+          };
+        })
+      };
+    }
+
+    return {
+      name: db.name,
+      version: db.version,
+      stores: Array.from(db.objectStoreNames),
+      schema
     };
+  } finally {
+    db.close();
   }
-
-  return {
-    name: db.name,
-    version: db.version,
-    stores: Array.from(db.objectStoreNames),
-    schema
-  };
 }
