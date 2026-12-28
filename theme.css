@@ -783,20 +783,19 @@ textarea,
   }
 }
 
-/* ---------- FINANCIAL AMOUNT COLORS ---------- */
+/* =========================================================
+   FINANCIAL AMOUNT COLORS
+========================================================= */
 
-/* Expense amounts */
 .tx .a:not(.income),
 #amt:not(.income) {
   color: var(--red);
 }
 
-/* Income amounts */
 .tx .a.income,
 #amt.income {
   color: var(--green);
 }
-
 
 /* =========================================================
    APPEARANCE — ANIMATED THEME TOGGLE
@@ -918,11 +917,11 @@ textarea,
     transition: none !important;
   }
 }
+
 /* =========================================================
    NATIVE DROPDOWNS — THEME AND TYPOGRAPHY
 ========================================================= */
 
-/* Match native dropdown menus to the active theme */
 :root[data-theme="light"] select {
   color-scheme: light;
 }
@@ -931,7 +930,6 @@ textarea,
   color-scheme: dark;
 }
 
-/* Match dropdown typography to the application */
 select,
 select option {
   font-family: inherit;
@@ -940,7 +938,6 @@ select option {
   letter-spacing: inherit;
 }
 
-/* Dropdown option colors */
 :root[data-theme="light"] select option {
   background-color: #ffffff;
   color: #26352e;
@@ -950,8 +947,6 @@ select option {
   background-color: #202923;
   color: #edf1eb;
 }
-
-/* ---------- CONSISTENT SELECT TYPOGRAPHY ---------- */
 
 select {
   font-family: inherit !important;
@@ -967,7 +962,6 @@ select option {
   font-size: 14px;
   font-weight: 500;
 }
-
 
 /* =========================================================
    ACCOUNT EMAIL — EDIT PANEL
@@ -991,13 +985,11 @@ select option {
   background: #eeeee7;
 }
 
-/* Dark theme panel */
 :root[data-theme="dark"] .email-edit-area {
   background: #29352e;
   border-color: rgba(255, 255, 255, 0.09);
 }
 
-/* Full-width email input */
 .email-edit-area #setEmail {
   display: block;
 
@@ -1021,14 +1013,12 @@ select option {
   letter-spacing: -0.01em;
 }
 
-/* Input focus */
 .email-edit-area #setEmail:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(91, 126, 101, 0.14);
 }
 
-/* Separate action buttons */
 .email-edit-actions {
   display: flex;
   align-items: center;
@@ -1051,7 +1041,6 @@ select option {
   font-weight: 600;
 }
 
-/* Mobile spacing */
 @media (max-width: 420px) {
   .email-edit-area {
     padding: 14px;
@@ -1061,7 +1050,10 @@ select option {
     gap: 14px;
   }
 }
-/* ---------- ACCOUNT EMAIL DISPLAY HIERARCHY ---------- */
+
+/* =========================================================
+   ACCOUNT EMAIL DISPLAY
+========================================================= */
 
 .email-display {
   display: flex;
@@ -1085,7 +1077,9 @@ select option {
   overflow-wrap: anywhere;
 }
 
-/* ---------- DANGER CONFIRMATION ACTION ---------- */
+/* =========================================================
+   DANGER CONFIRMATION ACTION
+========================================================= */
 
 button.danger,
 button.red,
@@ -1115,7 +1109,10 @@ button.danger:hover {
   background: rgba(255, 119, 119, 0.12);
 }
 
-/* PROFILE SECTION DIVIDER */
+/* =========================================================
+   PROFILE SECTION
+========================================================= */
+
 #v-set .divider {
   height: 1px;
   width: 100%;
@@ -1123,7 +1120,9 @@ button.danger:hover {
   background: var(--border);
 }
 
-/* ---------- PROFILE IDENTITY CARD ---------- */
+/* =========================================================
+   PROFILE IDENTITY CARD
+========================================================= */
 
 .profile-card {
   position: relative;
@@ -1249,10 +1248,9 @@ button.danger:hover {
   margin-top: 12px;
 }
 
-
-/* ========================================
+/* =========================================================
    PREMIUM LOCK SCREEN
-======================================== */
+========================================================= */
 
 #lock.ps {
   justify-content: center;
@@ -1508,12 +1506,11 @@ button.danger:hover {
   }
 }
 
-/* ========================================
+/* =========================================================
    RESPONSIVE LOCK SCREEN — TABLET & DESKTOP
-======================================== */
+========================================================= */
 
 @media (min-width: 760px) and (min-height: 600px) {
-
   #lock.ps {
     display: grid;
     grid-template-columns: minmax(260px, 1fr) minmax(360px, 440px);
@@ -1610,7 +1607,6 @@ button.danger:hover {
 /* Wide desktop screens */
 
 @media (min-width: 1100px) and (min-height: 700px) {
-
   #lock.ps {
     grid-template-columns: minmax(320px, 1fr) minmax(400px, 460px);
     column-gap: clamp(100px, 13vw, 190px);
@@ -1646,13 +1642,13 @@ button.danger:hover {
   }
 }
 
-/* Fix: keep lock screen hidden when app is unlocked */
+/* Keep lock screen hidden when app is unlocked */
 
 #lock.ps:not(.on) {
   display: none !important;
 }
 
-/* Lock screen welcome typography refinement */
+/* Lock screen welcome typography */
 
 #lock .lock-greeting h1 {
   letter-spacing: normal;
@@ -1663,4 +1659,206 @@ button.danger:hover {
 
 #lock #lkEmail {
   letter-spacing: 0.02em;
+}
+
+/* =========================================================
+   25. TRANSACTION SELECTION CARDS
+   Compact horizontal category and payment cards
+========================================================= */
+
+/* Selection sections */
+
+.selection-section {
+  width: 100%;
+  margin-top: 17px;
+  min-width: 0;
+}
+
+.selection-heading {
+  margin: 0 0 9px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -.015em;
+}
+
+/* Card grids */
+
+.selection-section .chips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Individual cards */
+
+.selection-section .chip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  box-sizing: border-box;
+
+  padding: 8px 5px;
+  gap: 7px;
+
+  background: var(--glass-strong);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+
+  color: var(--muted);
+
+  box-shadow: var(--shadow-sm);
+
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+
+  transition:
+    background-color .2s ease,
+    border-color .2s ease,
+    color .2s ease,
+    transform .16s ease,
+    box-shadow .2s ease;
+}
+
+/* Card icons */
+
+.selection-icon {
+  display: block;
+  flex-shrink: 0;
+  font-size: 17px;
+  line-height: 1;
+}
+
+/* Card labels */
+
+.selection-label {
+  display: block;
+  max-width: 100%;
+
+  color: inherit;
+  font-size: 10px;
+  font-weight: 620;
+  line-height: 1.3;
+  letter-spacing: -.015em;
+
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* Selected state */
+
+.selection-section .chip.on {
+  background: var(--accent-soft);
+  border: 1.5px solid var(--accent);
+  color: var(--accent);
+
+  box-shadow:
+    0 2px 7px rgba(49, 95, 75, .06),
+    inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+
+/* Hover state */
+
+@media (hover: hover) {
+  .selection-section .chip:not(.on):hover {
+    background: var(--surface-soft);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  .selection-section .chip.on:hover {
+    border-color: var(--accent-hover);
+  }
+}
+
+/* Press interaction */
+
+.selection-section .chip:active {
+  transform: scale(.97);
+}
+
+/* Keyboard accessibility */
+
+.selection-section .chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Dark theme refinements */
+
+:root[data-theme="dark"] .selection-section .chip {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .selection-section .chip.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Compact phones */
+
+@media (max-width: 360px) {
+  .selection-section {
+    margin-top: 15px;
+  }
+
+  .selection-section .chips {
+    gap: 6px;
+  }
+
+  .selection-section .chip {
+    min-height: 44px;
+    padding: 7px 3px;
+    gap: 5px;
+  }
+
+  .selection-icon {
+    font-size: 15px;
+  }
+
+  .selection-label {
+    font-size: 9px;
+  }
+}
+
+/* Larger screens */
+
+@media (min-width: 768px) {
+  .selection-section {
+    margin-top: 19px;
+  }
+
+  .selection-section .chips {
+    gap: 9px;
+  }
+
+  .selection-section .chip {
+    min-height: 50px;
+  }
+
+  .selection-icon {
+    font-size: 18px;
+  }
+
+  .selection-label {
+    font-size: 11px;
+  }
+}
+
+/* Reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .selection-section .chip,
+  .selection-icon {
+    transition: none !important;
+  }
 }

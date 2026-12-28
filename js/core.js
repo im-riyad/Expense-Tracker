@@ -9,12 +9,14 @@ export const CATS = [
   ['Shopping', '🛍️'],
   ['Bills', '🧾'],
   ['Personal', '👤'],
+  ['Smoke', '🚬'],
   ['Other', '✨']
 ];
 
 export const INCOME_CATS = [
   ['Job', '💼'],
-  ['Business', '🏢']
+  ['Business', '🏢'],
+  ['Tuition', '🎓']
 ];
 
 export const METHODS = [
@@ -100,7 +102,24 @@ export const save = (key, value) => {
 
 const savedPrefs = load(K.prefs, {});
 
+/* ---------- category validation ---------- */
+
+const isValidCategory = (category, type) => {
+  const categories = type === 'income' ? INCOME_CATS : CATS;
+  return categories.some(([name]) => name === category);
+};
+
+const getValidCategory = (category, type) => {
+  if (isValidCategory(category, type)) {
+    return category;
+  }
+
+  return type === 'income' ? 'Job' : 'Food';
+};
+
 /* ---------- shared application state ---------- */
+
+const initialType = savedPrefs.type === 'income' ? 'income' : 'expense';
 
 export const state = {
   auth: load(K.auth, null),
@@ -127,11 +146,16 @@ export const state = {
 
   form: {
     amt: '',
-    type: savedPrefs.type === 'income' ? 'income' : 'expense',
-    cat: savedPrefs.type === 'income'
-      ? (savedPrefs.incomeCat || 'Job')
-      : (savedPrefs.cat || 'Food'),
-    method: savedPrefs.method || 'Cash',
+    type: initialType,
+    cat: getValidCategory(
+      initialType === 'income'
+        ? savedPrefs.incomeCat
+        : savedPrefs.cat,
+      initialType
+    ),
+    method: METHODS.some(([name]) => name === savedPrefs.method)
+      ? savedPrefs.method
+      : 'Cash',
     editId: null
   },
 

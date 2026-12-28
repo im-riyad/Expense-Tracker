@@ -1,14 +1,34 @@
-
 'use strict';
 
-const CACHE_NAME = 'expense-v7';
+/*
+ * Keep this cache version in sync with each deploy that changes
+ * application files or offline dependencies.
+ */
+const CACHE_NAME = 'expensetracker-v8';
+
+/* Older cache names used by previous versions of this app. */
+const LEGACY_CACHE_NAMES = [
+  'expense-v7',
+  'expense-v6',
+  'expense-v5',
+  'expense-v4',
+  'expense-v3',
+  'expense-v2',
+  'expense-v1'
+];
 
 const APP_FILES = [
   './',
   './index.html',
   './styles.css',
   './theme.css',
+  './manifest.json',
   './app.js',
+
+  './icons/favicon.svg',
+  './icons/icon-180.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
 
   './js/core.js',
   './js/crypto.js',
@@ -17,7 +37,10 @@ const APP_FILES = [
   './js/transactions.js',
   './js/history.js',
   './js/settings.js',
-  './js/backup.js'
+  './js/backup.js',
+
+  './js/storage/database.js',
+  './js/storage/repositories.js'
 ];
 
 /* ---------- installation ---------- */
@@ -35,13 +58,17 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys =>
-        Promise.all(
-          keys
-            .filter(key => key !== CACHE_NAME)
-            .map(key => caches.delete(key))
-        )
-      )
+      .then(keys => Promise.all(
+        keys
+          .filter(key =>
+            key !== CACHE_NAME
+            && (
+              LEGACY_CACHE_NAMES.includes(key)
+              || key.startsWith('expensetracker-v')
+            )
+          )
+          .map(key => caches.delete(key))
+      ))
       .then(() => self.clients.claim())
   );
 });

@@ -154,44 +154,78 @@ function getCategories() {
 }
 
 function getDefaultCategory(type) {
-  if (type === 'income') {
-    return state.prefs.incomeCat || 'Job';
-  }
+  const categories = type === 'income'
+    ? INCOME_CATS
+    : CATS;
 
-  return state.prefs.cat || 'Food';
+  const savedCategory = type === 'income'
+    ? state.prefs.incomeCat
+    : state.prefs.cat;
+
+  const valid = categories.some(
+    ([name]) => name === savedCategory
+  );
+
+  return valid
+    ? savedCategory
+    : type === 'income'
+      ? 'Job'
+      : 'Food';
 }
+
+/* ---------- category rendering ---------- */
 
 function renderCategories() {
   const categories = getCategories();
 
-  $('#cats').innerHTML = categories.map(([name, icon]) => `
-    <button
-      class="chip"
-      data-v="${esc(name)}"
-      type="button"
-    >
-      ${icon} ${esc(name)}
-    </button>
-  `).join('');
+  const heading = $('#categoryHeading');
 
-  $('#cats').querySelectorAll('.chip').forEach(button => {
-    button.classList.toggle(
-      'on',
-      button.dataset.v === state.form.cat
-    );
-  });
+  heading.textContent = state.form.type === 'income'
+    ? 'Select income type'
+    : 'Select expense type';
+
+  $('#cats').innerHTML = categories.map(([name, icon]) => {
+    const selected = name === state.form.cat;
+
+    return `
+      <button
+        class="chip category-card${selected ? ' on' : ''}"
+        data-v="${esc(name)}"
+        type="button"
+        aria-pressed="${selected}"
+      >
+        <span class="selection-icon" aria-hidden="true">${icon}</span>
+        <span class="selection-label">${esc(name)}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+/* ---------- payment method rendering ---------- */
+
+function renderMethods() {
+  $('#meths').innerHTML = METHODS.map(([name, icon]) => {
+    const selected = name === state.form.method;
+
+    return `
+      <button
+        class="chip method-card${selected ? ' on' : ''}"
+        data-v="${esc(name)}"
+        type="button"
+        aria-pressed="${selected}"
+      >
+        <span class="selection-icon" aria-hidden="true">${icon}</span>
+        <span class="selection-label">${esc(name)}</span>
+      </button>
+    `;
+  }).join('');
 }
 
 /* ---------- form construction ---------- */
 
 function buildForm() {
   renderCategories();
-
-  $('#meths').innerHTML = METHODS.map(([name, icon]) => `
-    <button class="chip" data-v="${name}" type="button">
-      ${icon} ${name}
-    </button>
-  `).join('');
+  renderMethods();
 
   buildPad(
     $('#pad'),
@@ -231,20 +265,14 @@ export function renderForm() {
   $('#sumAdd').innerHTML = sumHTML(false);
 
   document.querySelectorAll('#typeSeg button').forEach(button => {
-    button.classList.toggle(
-      'on',
-      button.dataset.v === state.form.type
-    );
+    const selected = button.dataset.v === state.form.type;
+
+    button.classList.toggle('on', selected);
+    button.setAttribute('aria-pressed', String(selected));
   });
 
   renderCategories();
-
-  document.querySelectorAll('#meths .chip').forEach(button => {
-    button.classList.toggle(
-      'on',
-      button.dataset.v === state.form.method
-    );
-  });
+  renderMethods();
 
   const editing = !!state.form.editId;
 
@@ -267,9 +295,17 @@ export function renderForm() {
 export function resetForm() {
   state.form.amt = '';
   state.form.editId = null;
-  state.form.type = state.prefs.type || 'expense';
+
+  state.form.type = state.prefs.type === 'income'
+    ? 'income'
+    : 'expense';
+
   state.form.cat = getDefaultCategory(state.form.type);
-  state.form.method = state.prefs.method || 'Cash';
+  state.form.method = METHODS.some(
+    ([name]) => name === state.prefs.method
+  )
+    ? state.prefs.method
+    : 'Cash';
 
   $('#note').value = '';
   $('#date').value = today();
@@ -390,13 +426,33 @@ export function startEdit(id) {
   state.form.editId = id;
   state.form.amt = String(item.amount);
   state.form.type = item.type;
-  state.form.cat = item.cat;
-  state.form.method = item.method;
+
+  const validCategory = getCategoriesForType(item.type).some(
+    ([name]) => name === item.cat
+  );
+
+  state.form.cat = validCategory
+    ? item.cat
+    : item.type === 'income'
+      ? 'Job'
+      : 'Food';
+
+  state.form.method = METHODS.some(
+    ([name]) => name === item.method
+  )
+    ? item.method
+    : 'Cash';
 
   $('#note').value = item.note || '';
   $('#date').value = item.date;
 
   showTab('add');
+}
+
+function getCategoriesForType(type) {
+  return type === 'income'
+    ? INCOME_CATS
+    : CATS;
 }
 
 /* ---------- transaction deletion ---------- */
@@ -471,12 +527,6 @@ export function setupTransactions() {
     if (state.form.type === value) return;
 
     state.form.type = value;
-
-    /*
-      Restore the last category for the selected type.
-      First-time income selection defaults to Job.
-    */
-
     state.form.cat = getDefaultCategory(value);
 
     renderForm();
@@ -497,11 +547,6 @@ export function setupTransactions() {
 
     state.form.cat = value;
 
-    /*
-      Remember the choice immediately so it survives
-      switching transaction types or leaving the form.
-    */
-
     if (state.form.type === 'income') {
       state.prefs.incomeCat = value;
     } else {
@@ -519,6 +564,12 @@ export function setupTransactions() {
     const value = event.target.closest('[data-v]')?.dataset.v;
 
     if (!value) return;
+
+    const validMethod = METHODS.some(
+      ([name]) => name === value
+    );
+
+    if (!validMethod) return;
 
     state.form.method = value;
 

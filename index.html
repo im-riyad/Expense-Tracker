@@ -1,19 +1,23 @@
-
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 
-  <title>Expense Tracker</title>
+  <title>ExpenseTracker</title>
 
+  <meta name="description" content="A personal expense and income tracker.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="Expense">
-  <meta name="theme-color" content="#f5f6f8">
+  <meta name="apple-mobile-web-app-title" content="ExpenseTracker">
+  <meta name="theme-color" content="#315f4b">
   <meta name="color-scheme" content="light dark">
   <meta name="format-detection" content="telephone=no">
+
+  <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
+  <link rel="manifest" href="./manifest.json">
 
   <script>
     (() => {
@@ -111,7 +115,7 @@
     <h1>Complete your profile</h1>
 
     <p class="mut c" style="margin:0;max-width:300px">
-      Before continuing, tell us your name. It will appear when you unlock Expense Tracker.
+      Before continuing, tell us your name. It will appear when you unlock ExpenseTracker.
     </p>
 
     <form id="profileSetupForm" class="fcard" autocomplete="off">
@@ -139,7 +143,7 @@
       <div class="logo">৳</div>
 
       <div class="lock-brand-name">
-        Expense Tracker
+        ExpenseTracker
       </div>
 
       <div class="lock-brand-caption">
@@ -208,19 +212,45 @@
             <button id="editCancel">Cancel</button>
           </div>
 
+          <!-- TRANSACTION TYPE -->
           <div class="seg" id="typeSeg">
             <button data-v="expense">Expense</button>
             <button data-v="income">Income</button>
           </div>
 
+          <!-- AMOUNT -->
           <div class="amt">
             <span class="cur">৳</span>
             <span id="amt" class="empty">0</span>
           </div>
 
-          <div class="chips" id="cats"></div>
-          <div class="chips" id="meths"></div>
+          <!-- CATEGORY SELECTION -->
+          <section class="selection-section" aria-labelledby="categoryHeading">
+            <h2 class="selection-heading" id="categoryHeading">
+              Select expense type
+            </h2>
 
+            <div
+              class="chips category-grid"
+              id="cats"
+              aria-label="Transaction categories"
+            ></div>
+          </section>
+
+          <!-- PAYMENT METHOD SELECTION -->
+          <section class="selection-section" aria-labelledby="methodHeading">
+            <h2 class="selection-heading" id="methodHeading">
+              Transaction via
+            </h2>
+
+            <div
+              class="chips method-grid"
+              id="meths"
+              aria-label="Payment methods"
+            ></div>
+          </section>
+
+          <!-- NOTE AND DATE -->
           <div class="row2">
             <input
               id="note"
@@ -233,8 +263,10 @@
             <input id="date" type="date">
           </div>
 
+          <!-- AMOUNT KEYPAD -->
           <div class="pad" id="pad"></div>
 
+          <!-- ACTIONS -->
           <button class="primary" id="saveBtn">
             Save
           </button>
