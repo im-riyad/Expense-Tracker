@@ -13,15 +13,10 @@ import {
   migrateLegacyTransactions
 } from './js/storage/migration.js';
 
-import {
-  initializeTransactionStore
-} from './js/storage/transaction-store.js';
-
 /* ---------- UI ---------- */
 
 import {
-  toast,
-  show
+  toast
 } from './js/ui.js';
 
 /* ---------- authentication ---------- */
@@ -122,6 +117,13 @@ function configureModules() {
 /* ---------- account data refresh ---------- */
 
 document.addEventListener('expense-data-changed', () => {
+  /*
+   * Never render financial data while the application
+   * is locked.
+   */
+
+  if (!state.unlocked) return;
+
   renderForm();
   renderHist();
   renderSet();
@@ -130,58 +132,78 @@ document.addEventListener('expense-data-changed', () => {
 /* ---------- application startup ---------- */
 
 async function boot() {
+  /*
+   * Every browser session starts locked.
+   * Financial transaction data is not loaded here.
+   */
+
+  state.unlocked = false;
+  state.encryptionKey = null;
+  state.items = [];
+
   try {
+    /* ---------- initialize PWA ---------- */
+
     setupPWA();
 
+    /* ---------- initialize local storage ---------- */
+
     /*
-     * Prepare local storage before initializing the UI.
-     * The migration leaves legacy localStorage data intact.
+     * This migration prepares legacy localStorage
+     * records in IndexedDB. It does not unlock or
+     * decrypt the transaction store.
      */
 
     await migrateLegacyTransactions();
 
-    const storage = await initializeTransactionStore();
+    console.info(
+      'ExpenseTracker local storage migration completed.'
+    );
 
-    /*
-     * IndexedDB is now the source of truth.
-     * state.items remains the in-memory UI cache.
-     */
-
-    state.items = storage.transactions;
-
-    console.info('ExpenseTracker storage initialized:', {
-      userId: storage.userId,
-      transactions: storage.transactions.length,
-      totalRecords: storage.totalRecords
-    });
+    /* ---------- configure application modules ---------- */
 
     configureModules();
-
-    /* Initialize module event listeners */
 
     setupTransactions();
     setupHistory();
     setupSettings();
     setupBackup();
+
+    /* ---------- configure authentication ---------- */
+
     setupAuth();
     setupAutoLock();
 
-    /* Detect biometric availability */
+    /* ---------- detect biometric availability ---------- */
 
     state.bioAvail = await bioSupported();
 
     const biometricRow = document.querySelector('#suBioRow');
     const biometricCheckbox = document.querySelector('#suBio');
 
-    biometricRow.hidden = !state.bioAvail;
+    if (biometricRow && biometricCheckbox) {
+      biometricRow.hidden = !state.bioAvail;
 
-    if (state.bioAvail) {
-      biometricCheckbox.checked = true;
+      if (state.bioAvail) {
+        biometricCheckbox.checked = true;
+      }
     }
 
-    /* Initialize account and select the correct screen */
+    /* ---------- authenticate account ---------- */
 
-    initializeAccount();
+    /*
+     * initializeAccount checks the existing local
+     * account and Supabase verification state.
+     *
+     * The transaction store is loaded later, only
+     * after successful PIN verification.
+     */
+
+    await initializeAccount();
+
+    console.info(
+      'ExpenseTracker authentication initialization completed.'
+    );
 
   } catch (error) {
     console.error(
@@ -189,12 +211,16 @@ async function boot() {
       error
     );
 
-    toast(
-      'Could not initialize local storage. Your existing data has not been deleted.'
-    );
+    state.unlocked = false;
+    state.encryptionKey = null;
+    state.items = [];
 
-    show('setup');
+    toast(
+      'Could not initialize ExpenseTracker. Your existing data has not been deleted.'
+    );
   }
 }
+
+/* ---------- start application ---------- */
 
 boot();

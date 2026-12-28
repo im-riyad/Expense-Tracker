@@ -12,7 +12,9 @@ import {
 
 function validateStore(storeName) {
   if (!Object.values(STORES).includes(storeName)) {
-    throw new Error(`Unknown database store: ${storeName}`);
+    throw new Error(
+      `Unknown database store: ${storeName}`
+    );
   }
 }
 
@@ -22,7 +24,9 @@ function validateRecord(record) {
     typeof record !== 'object' ||
     Array.isArray(record)
   ) {
-    throw new TypeError('A valid record object is required.');
+    throw new TypeError(
+      'A valid record object is required.'
+    );
   }
 }
 
@@ -36,7 +40,10 @@ async function execute(storeName, mode, operation) {
   let transaction;
 
   try {
-    transaction = db.transaction(storeName, mode);
+    transaction = db.transaction(
+      storeName,
+      mode
+    );
   } catch (error) {
     throw new Error(
       `Could not start ${mode} transaction for ${storeName}: ${error.message}`
@@ -47,14 +54,32 @@ async function execute(storeName, mode, operation) {
 
   try {
     const store = transaction.objectStore(storeName);
-    const result = await operation(store);
 
-    await completion;
+    /*
+     * Invoke the operation immediately while the
+     * IndexedDB transaction is active.
+     *
+     * Operations must schedule their IDB requests
+     * synchronously and must not perform unrelated
+     * asynchronous work inside the transaction.
+     */
+
+    const operationResult = operation(store);
+
+    /*
+     * Attach handlers to both promises immediately.
+     * A successful request alone does not mean the
+     * IndexedDB transaction has committed.
+     */
+
+    const [result] = await Promise.all([
+      Promise.resolve(operationResult),
+      completion
+    ]);
 
     return result;
+
   } catch (error) {
-    // Abort if the transaction is still active.
-    // IndexedDB transactions do not have a readyState property.
     try {
       transaction.abort();
     } catch {
@@ -70,14 +95,20 @@ async function execute(storeName, mode, operation) {
 /* ---------- read operations ---------- */
 
 export async function get(storeName, key) {
-  return execute(storeName, 'readonly', store =>
-    requestToPromise(store.get(key))
+  return execute(
+    storeName,
+    'readonly',
+    store => requestToPromise(
+      store.get(key)
+    )
   );
 }
 
 export async function getAll(storeName, query) {
-  return execute(storeName, 'readonly', store =>
-    requestToPromise(
+  return execute(
+    storeName,
+    'readonly',
+    store => requestToPromise(
       query === undefined
         ? store.getAll()
         : store.getAll(query)
@@ -85,28 +116,48 @@ export async function getAll(storeName, query) {
   );
 }
 
-export async function getByIndex(storeName, indexName, query) {
-  return execute(storeName, 'readonly', store => {
-    if (!store.indexNames.contains(indexName)) {
-      throw new Error(`Unknown index: ${indexName}`);
-    }
+export async function getByIndex(
+  storeName,
+  indexName,
+  query
+) {
+  return execute(
+    storeName,
+    'readonly',
+    store => {
+      if (!store.indexNames.contains(indexName)) {
+        throw new Error(
+          `Unknown index: ${indexName}`
+        );
+      }
 
-    return requestToPromise(
-      store.index(indexName).get(query)
-    );
-  });
+      return requestToPromise(
+        store.index(indexName).get(query)
+      );
+    }
+  );
 }
 
-export async function getAllByIndex(storeName, indexName, query) {
-  return execute(storeName, 'readonly', store => {
-    if (!store.indexNames.contains(indexName)) {
-      throw new Error(`Unknown index: ${indexName}`);
-    }
+export async function getAllByIndex(
+  storeName,
+  indexName,
+  query
+) {
+  return execute(
+    storeName,
+    'readonly',
+    store => {
+      if (!store.indexNames.contains(indexName)) {
+        throw new Error(
+          `Unknown index: ${indexName}`
+        );
+      }
 
-    return requestToPromise(
-      store.index(indexName).getAll(query)
-    );
-  });
+      return requestToPromise(
+        store.index(indexName).getAll(query)
+      );
+    }
+  );
 }
 
 /* ---------- write operations ---------- */
@@ -114,22 +165,32 @@ export async function getAllByIndex(storeName, indexName, query) {
 export async function put(storeName, record) {
   validateRecord(record);
 
-  return execute(storeName, 'readwrite', store =>
-    requestToPromise(store.put(record))
+  return execute(
+    storeName,
+    'readwrite',
+    store => requestToPromise(
+      store.put(record)
+    )
   );
 }
 
 export async function add(storeName, record) {
   validateRecord(record);
 
-  return execute(storeName, 'readwrite', store =>
-    requestToPromise(store.add(record))
+  return execute(
+    storeName,
+    'readwrite',
+    store => requestToPromise(
+      store.add(record)
+    )
   );
 }
 
 export async function bulkPut(storeName, records) {
   if (!Array.isArray(records)) {
-    throw new TypeError('Records must be an array.');
+    throw new TypeError(
+      'Records must be an array.'
+    );
   }
 
   if (records.length === 0) {
@@ -140,26 +201,43 @@ export async function bulkPut(storeName, records) {
     validateRecord(record);
   }
 
-  return execute(storeName, 'readwrite', store => {
-    const requests = records.map(record =>
-      requestToPromise(store.put(record))
-    );
+  return execute(
+    storeName,
+    'readwrite',
+    store => {
+      /*
+       * Schedule every write synchronously before
+       * awaiting any request.
+       */
 
-    return Promise.all(requests);
-  });
+      const requests = records.map(record =>
+        requestToPromise(
+          store.put(record)
+        )
+      );
+
+      return Promise.all(requests);
+    }
+  );
 }
 
 export async function deleteRecord(storeName, key) {
-  return execute(storeName, 'readwrite', store =>
-    requestToPromise(store.delete(key))
+  return execute(
+    storeName,
+    'readwrite',
+    store => requestToPromise(
+      store.delete(key)
+    )
   );
 }
 
 /* ---------- utility operations ---------- */
 
 export async function count(storeName, query) {
-  return execute(storeName, 'readonly', store =>
-    requestToPromise(
+  return execute(
+    storeName,
+    'readonly',
+    store => requestToPromise(
       query === undefined
         ? store.count()
         : store.count(query)

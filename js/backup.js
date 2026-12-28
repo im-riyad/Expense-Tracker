@@ -1,4 +1,3 @@
-
 'use strict';
 
 import {
@@ -18,23 +17,19 @@ import {
 } from './ui.js';
 
 import {
-  STORES,
-  openDatabase,
-  transactionDone
-} from './storage/database.js';
+  readTransactionsForBackup,
+  importTransactionsAtomically
+} from './storage/backup-store.js';
 
 import {
-  getLocalUserId,
   initializeTransactionStore
 } from './storage/transaction-store.js';
 
 import {
-  getAllByIndex
-} from './storage/repositories.js';
-
-import {
   resetApplicationData
 } from './storage/reset.js';
+
+const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 
 /* ---------- backup status ---------- */
 
@@ -50,11 +45,13 @@ function markBackup() {
 
 /* ---------- direct file download ---------- */
 
-async function out(blob, filename) {
-  try {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
+async function out(blob, filename, successMessage) {
+  let url;
 
+  try {
+    url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
     link.href = url;
     link.download = filename;
     link.style.display = 'none';
@@ -63,48 +60,60 @@ async function out(blob, filename) {
     link.click();
     link.remove();
 
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
 
     markBackup();
-    toast('Backup downloaded');
+    toast(successMessage);
+    return true;
 
   } catch (error) {
-    console.error('Backup export failed:', error);
-    toast('Could not export backup');
+    console.error('Backup download failed:', error);
+    toast('Could not download backup');
+    return false;
+
+  } finally {
+    if (url) {
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
   }
 }
 
-/* ---------- load database transactions ---------- */
+/* ---------- plaintext export confirmation ---------- */
 
-async function loadAllTransactions() {
-  const userId = await getLocalUserId();
-
-  const records = await getAllByIndex(
-    STORES.TRANSACTIONS,
-    'userId',
-    userId
+async function confirmPlaintextExport(format) {
+  const choice = await ask(
+    `Export ${format} backup?`,
+    'This file contains readable financial information, not encrypted database records. Anyone who obtains the file may read your transactions. Save it somewhere private and do not share it.',
+    [
+      CANCEL,
+      {
+        label: 'Export readable backup',
+        v: 'export'
+      }
+    ]
   );
 
-  return records.sort((a, b) =>
-    (a.date || '').localeCompare(b.date || '')
-    || (a.ts || 0) - (b.ts || 0)
-  );
+  return choice === 'export';
 }
 
 /* ---------- JSON export ---------- */
 
 /*
- * JSON is the complete recovery format.
- * It includes deleted records and their metadata.
+ * JSON is the portable recovery format. It intentionally contains
+ * decrypted transaction values so it can be restored on another device.
+ * The user must confirm that the resulting file is readable plaintext.
  */
-
 export async function exportJSON() {
   try {
-    const transactions = await loadAllTransactions();
+    const confirmed = await confirmPlaintextExport('JSON');
+    if (!confirmed) return;
+
+    const { transactions } = await readTransactionsForBackup();
 
     const backup = {
       app: 'ExpenseTracker',
-      formatVersion: 2,
+      formatVersion: 3,
+      dataProtection: 'plaintext-portable-backup',
       exportedAt: new Date().toISOString(),
 
       account: {
@@ -112,7 +121,6 @@ export async function exportJSON() {
       },
 
       transactionCount: transactions.length,
-
       activeTransactionCount: transactions.filter(
         item => item.deletedAt == null
       ).length,
@@ -126,7 +134,6 @@ export async function exportJSON() {
         method: item.method,
         note: item.note,
         date: item.date,
-
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
         deletedAt: item.deletedAt,
@@ -141,12 +148,13 @@ export async function exportJSON() {
 
     await out(
       blob,
-      `ExpenseTracker-backup-${today()}.json`
+      `ExpenseTracker-backup-${today()}.json`,
+      'Readable JSON backup downloaded'
     );
 
   } catch (error) {
     console.error('JSON backup failed:', error);
-    toast('Could not create JSON backup');
+    toast(error.message || 'Could not create JSON backup');
   }
 }
 
@@ -154,13 +162,15 @@ export async function exportJSON() {
 
 function csvCell(value) {
   const text = String(value ?? '');
-
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
 export async function exportCSV() {
   try {
-    const transactions = await loadAllTransactions();
+    const confirmed = await confirmPlaintextExport('CSV');
+    if (!confirmed) return;
+
+    const { transactions } = await readTransactionsForBackup();
 
     const activeTransactions = transactions.filter(
       item => item.deletedAt == null
@@ -201,12 +211,13 @@ export async function exportCSV() {
 
     await out(
       blob,
-      `ExpenseTracker-${today()}.csv`
+      `ExpenseTracker-${today()}.csv`,
+      'Readable CSV export downloaded'
     );
 
   } catch (error) {
     console.error('CSV export failed:', error);
-    toast('Could not export CSV');
+    toast(error.message || 'Could not create CSV export');
   }
 }
 
@@ -220,14 +231,14 @@ function parseCSV(text) {
   let cell = '';
   let quoted = false;
 
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    const next = text[i + 1];
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    const next = text[index + 1];
 
     if (quoted) {
       if (char === '"' && next === '"') {
         cell += '"';
-        i++;
+        index++;
       } else if (char === '"') {
         quoted = false;
       } else {
@@ -238,6 +249,9 @@ function parseCSV(text) {
     }
 
     if (char === '"') {
+      if (cell.length !== 0) {
+        throw new Error('Invalid CSV quoting.');
+      }
       quoted = true;
     } else if (char === ',') {
       row.push(cell);
@@ -245,12 +259,15 @@ function parseCSV(text) {
     } else if (char === '\n') {
       row.push(cell);
       rows.push(row);
-
       row = [];
       cell = '';
     } else if (char !== '\r') {
       cell += char;
     }
+  }
+
+  if (quoted) {
+    throw new Error('CSV file contains an unfinished quoted field.');
   }
 
   row.push(cell);
@@ -261,9 +278,15 @@ function parseCSV(text) {
 
   if (!rows.length) return [];
 
-  const headers = rows.shift().map(
-    value => value.trim()
-  );
+  const headers = rows.shift().map(value => value.trim());
+
+  if (
+    headers.length === 0
+    || headers.some(header => !header)
+    || new Set(headers).size !== headers.length
+  ) {
+    throw new Error('CSV headers are invalid or duplicated.');
+  }
 
   return rows
     .filter(values => values.some(value => value !== ''))
@@ -293,11 +316,10 @@ function transactionKey(item) {
 
 function stableId(item) {
   const value = transactionKey(item);
-
   let hash = 2166136261;
 
-  for (let i = 0; i < value.length; i++) {
-    hash ^= value.charCodeAt(i);
+  for (let index = 0; index < value.length; index++) {
+    hash ^= value.charCodeAt(index);
     hash = Math.imul(hash, 16777619);
   }
 
@@ -312,7 +334,6 @@ function validDate(value) {
   }
 
   const [year, month, day] = value.split('-').map(Number);
-
   const parsed = new Date(year, month - 1, day);
 
   return (
@@ -332,7 +353,6 @@ function normalize(items, userId) {
   const expenseCategories = CATS.map(item => item[0]);
   const incomeCategories = INCOME_CATS.map(item => item[0]);
   const methods = METHODS.map(item => item[0]);
-
   const importedIds = new Set();
 
   return items.map(item => {
@@ -356,33 +376,28 @@ function normalize(items, userId) {
     }
 
     const type = item.type;
-
     const validCategories = type === 'income'
       ? incomeCategories
       : expenseCategories;
 
     const rawCategory = item.cat ?? item.category;
-
     const cat = validCategories.includes(rawCategory)
       ? rawCategory
-      : type === 'income'
-        ? 'Job'
-        : 'Other';
+      : type === 'income' ? 'Job' : 'Other';
 
     const method = methods.includes(item.method)
       ? item.method
       : 'Cash';
 
-    const id = String(
-      item.id || stableId({
-        date,
-        type,
-        amount,
-        cat,
-        method,
-        note: String(item.note || '')
-      })
-    );
+    const note = String(item.note || '').slice(0, 60);
+    const id = String(item.id || stableId({
+      date,
+      type,
+      amount,
+      cat,
+      method,
+      note
+    }));
 
     if (
       !id
@@ -395,144 +410,45 @@ function normalize(items, userId) {
     importedIds.add(id);
 
     const now = Date.now();
-
     const createdAt = Number(item.createdAt || item.ts) || now;
     const updatedAt = Number(item.updatedAt) || createdAt;
+    const ts = Number(item.ts) || createdAt;
+    const revision = Number(item.revision) || 1;
 
-    const deletedAt = item.deletedAt == null
+    const deletedAt = item.deletedAt == null || item.deletedAt === ''
       ? null
       : Number(item.deletedAt);
 
     if (
-      deletedAt !== null
-      && (!Number.isFinite(deletedAt) || deletedAt <= 0)
+      !Number.isFinite(createdAt)
+      || createdAt <= 0
+      || !Number.isFinite(updatedAt)
+      || updatedAt <= 0
+      || !Number.isFinite(ts)
+      || ts <= 0
+      || !Number.isFinite(revision)
+      || revision < 1
+      || (deletedAt !== null && (!Number.isFinite(deletedAt) || deletedAt <= 0))
     ) {
-      throw new Error('Backup contains an invalid deletion timestamp');
+      throw new Error('Backup contains invalid transaction metadata');
     }
 
     return {
       id,
       userId,
-
-      ts: Number(item.ts) || createdAt,
-
+      ts,
       amount,
       type,
       cat,
       method,
-
-      note: String(item.note || '').slice(0, 60),
+      note,
       date,
-
       createdAt,
       updatedAt,
       deletedAt,
-
-      revision: Math.max(
-        1,
-        Number(item.revision) || 1
-      )
+      revision: Math.floor(revision)
     };
   });
-}
-
-/* ---------- atomic IndexedDB import ---------- */
-
-async function writeImportedTransactions(imported, mode, userId) {
-  const db = await openDatabase();
-
-  const transaction = db.transaction(
-    STORES.TRANSACTIONS,
-    'readwrite'
-  );
-
-  const completion = transactionDone(transaction);
-  const store = transaction.objectStore(
-    STORES.TRANSACTIONS
-  );
-
-  const request = store.index('userId').getAll(userId);
-
-  request.onsuccess = () => {
-    try {
-      const existing = request.result;
-
-      const existingIds = new Set(
-        existing.map(item => String(item.id))
-      );
-
-      const existingKeys = new Set(
-        existing
-          .filter(item => item.deletedAt == null)
-          .map(transactionKey)
-      );
-
-      const now = Date.now();
-
-      if (mode === 'replace') {
-        /*
-         * Preserve old records as tombstones.
-         * Imported records can restore matching IDs.
-         */
-
-        for (const item of existing) {
-          if (item.deletedAt == null) {
-            store.put({
-              ...item,
-              deletedAt: now,
-              updatedAt: now,
-              revision: (item.revision || 1) + 1
-            });
-          }
-        }
-
-        for (const item of imported) {
-          store.put(item);
-        }
-
-        return;
-      }
-
-      for (const item of imported) {
-        const id = String(item.id);
-        const key = transactionKey(item);
-
-        if (
-          existingIds.has(id)
-          || existingKeys.has(key)
-        ) {
-          continue;
-        }
-
-        store.add(item);
-
-        existingIds.add(id);
-
-        if (item.deletedAt == null) {
-          existingKeys.add(key);
-        }
-      }
-
-    } catch (error) {
-      try {
-        transaction.abort();
-      } catch {
-        // Transaction may already have aborted.
-      }
-
-      console.error('Import transaction failed:', error);
-    }
-  };
-
-  request.onerror = () => {
-    try {
-      transaction.abort();
-    } catch {
-      // Transaction may already have aborted.
-    }
-  };
-
-  await completion;
 }
 
 /* ---------- import processing ---------- */
@@ -540,11 +456,15 @@ async function writeImportedTransactions(imported, mode, userId) {
 async function importFile(file) {
   if (!file) return;
 
+  if (file.size > MAX_IMPORT_BYTES) {
+    toast('Backup file is too large (maximum 25 MB).');
+    return;
+  }
+
   state.noLockUntil = Date.now() + 120000;
 
   try {
     const text = await file.text();
-
     let source;
 
     if (
@@ -557,6 +477,11 @@ async function importFile(file) {
 
       if (Array.isArray(parsed)) {
         source = parsed;
+      } else if (
+        parsed?.app
+        && parsed.app !== 'ExpenseTracker'
+      ) {
+        throw new Error('This backup belongs to a different application.');
       } else if (Array.isArray(parsed.transactions)) {
         source = parsed.transactions;
       } else if (Array.isArray(parsed.expenses)) {
@@ -566,8 +491,7 @@ async function importFile(file) {
       }
     }
 
-    const userId = await getLocalUserId();
-
+    const { userId } = await readTransactionsForBackup();
     const imported = normalize(source, userId);
 
     if (!imported.length) {
@@ -577,7 +501,7 @@ async function importFile(file) {
 
     const choice = await ask(
       'Import backup',
-      `${imported.length} transaction(s) found. Choose how to import them.`,
+      `${imported.length} transaction(s) found. Imported records will be encrypted with this device's current data key. Choose how to import them.`,
       [
         CANCEL,
         {
@@ -594,17 +518,10 @@ async function importFile(file) {
 
     if (!choice) return;
 
-    await writeImportedTransactions(
-      imported,
-      choice,
-      userId
-    );
+    await importTransactionsAtomically(imported, choice);
 
     const storage = await initializeTransactionStore();
-
     state.items = storage.transactions;
-
-    markBackup();
 
     toast(
       choice === 'replace'
@@ -618,7 +535,6 @@ async function importFile(file) {
 
   } catch (error) {
     console.error('Backup import failed:', error);
-
     toast(
       error instanceof SyntaxError
         ? 'Invalid backup file'
@@ -638,7 +554,6 @@ export function openImport() {
   }
 
   state.noLockUntil = Date.now() + 120000;
-
   input.value = '';
   input.click();
 }
@@ -660,7 +575,6 @@ let initialized = false;
 
 export function setupBackup() {
   if (initialized) return;
-
   initialized = true;
 
   const input = $('#fileIn');
@@ -672,9 +586,6 @@ export function setupBackup() {
 
   input.addEventListener('change', async event => {
     const file = event.target.files?.[0];
-
-    if (file) {
-      await importFile(file);
-    }
+    if (file) await importFile(file);
   });
 }

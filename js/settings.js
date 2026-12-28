@@ -197,15 +197,19 @@ export function renderSet() {
 
         <select id="autolock">
           <option value="0" ${prefs.autolock === 0 ? 'selected' : ''}>
-            Immediately
+            Instantly
           </option>
 
           <option value="30" ${prefs.autolock === 30 ? 'selected' : ''}>
-            After 30 sec
+            After 30 seconds
+          </option>
+
+          <option value="120" ${prefs.autolock === 120 ? 'selected' : ''}>
+            After 2 minutes
           </option>
 
           <option value="300" ${prefs.autolock === 300 ? 'selected' : ''}>
-            After 5 min
+            After 5 minutes
           </option>
 
           <option value="-1" ${prefs.autolock === -1 ? 'selected' : ''}>

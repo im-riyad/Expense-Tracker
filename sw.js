@@ -1,7 +1,7 @@
-
+```javascript
 'use strict';
 
-const CACHE_NAME = 'expensetracker-v10';
+const CACHE_NAME = 'expensetracker-v11';
 
 const LEGACY_CACHE_NAMES = [
   'expense-v7',
@@ -35,6 +35,8 @@ const APP_FILES = [
   './js/history.js',
   './js/settings.js',
   './js/backup.js',
+  './js/supabase.js',
+  './js/vendor/supabase.js',
 
   './js/storage/database.js',
   './js/storage/repositories.js',
@@ -108,3 +110,4 @@ self.addEventListener('fetch', event => {
     })
   );
 });
+```

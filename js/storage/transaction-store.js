@@ -2,7 +2,9 @@
 'use strict';
 
 import {
-  STORES
+  STORES,
+  openDatabase,
+  transactionDone
 } from './database.js';
 
 import {
@@ -11,6 +13,15 @@ import {
   add,
   put
 } from './repositories.js';
+
+import {
+  encryptData,
+  decryptData
+} from '../crypto.js';
+
+import {
+  getActiveDataKey
+} from '../key-manager.js';
 
 const USER_ID_KEY = 'local-user-id';
 const MIGRATION_KEY = 'migration:localStorage-to-indexeddb:v1';
@@ -25,7 +36,10 @@ export async function getLocalUserId() {
     USER_ID_KEY
   );
 
-  if (!user?.value) {
+  if (
+    !user?.value ||
+    typeof user.value !== 'string'
+  ) {
     throw new Error(
       'Local account identity is missing. Complete migration first.'
     );
@@ -34,46 +48,113 @@ export async function getLocalUserId() {
   return user.value;
 }
 
-/* ---------- initialization ---------- */
+/* ---------- encryption helpers ---------- */
 
-export async function initializeTransactionStore() {
-  const userId = await getLocalUserId();
+function transactionAAD(userId, transactionId) {
+  return `ExpenseTracker:transaction:v1:${userId}:${transactionId}`;
+}
 
-  const migration = await get(
-    STORES.METADATA,
-    MIGRATION_KEY
-  );
+function splitTransaction(record) {
+  const {
+    id,
+    userId,
+    ts,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    revision,
+    encrypted,
+    encryptionVersion,
+    payload,
+    ...financialData
+  } = record;
 
-  if (!migration) {
+  return {
+    metadata: {
+      id,
+      userId,
+      ts,
+      createdAt,
+      updatedAt,
+      deletedAt: deletedAt ?? null,
+      revision: revision ?? 1
+    },
+    financialData
+  };
+}
+
+async function encryptTransaction(record, key) {
+  if (!record?.id || !record?.userId) {
     throw new Error(
-      'Transaction migration has not been completed.'
+      'Cannot encrypt a transaction without an ID and user ID.'
     );
   }
 
-  const records = await getAllByIndex(
-    STORE,
-    'userId',
-    userId
+  const {
+    metadata,
+    financialData
+  } = splitTransaction(record);
+
+  const payload = await encryptData(
+    financialData,
+    key,
+    transactionAAD(
+      metadata.userId,
+      metadata.id
+    )
   );
 
-  const activeTransactions = records
-    .filter(item => item.deletedAt == null)
-    .sort((a, b) => {
-      return b.date.localeCompare(a.date)
-        || b.ts - a.ts;
-    });
+  return {
+    ...metadata,
+    encrypted: true,
+    encryptionVersion: 1,
+    payload
+  };
+}
+
+async function decryptTransaction(record, key) {
+  if (
+    !record?.id ||
+    !record?.userId ||
+    record.encrypted !== true ||
+    record.encryptionVersion !== 1 ||
+    !record.payload
+  ) {
+    throw new Error(
+      'Transaction encryption metadata is invalid.'
+    );
+  }
+
+  const financialData = await decryptData(
+    record.payload,
+    key,
+    true,
+    transactionAAD(
+      record.userId,
+      record.id
+    )
+  );
 
   return {
-    userId,
-    transactions: activeTransactions,
-    totalRecords: records.length
+    id: record.id,
+    userId: record.userId,
+    ts: record.ts,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    deletedAt: record.deletedAt ?? null,
+    revision: record.revision ?? 1,
+    ...financialData
   };
 }
 
 /* ---------- validation ---------- */
 
 function validateTransaction(data) {
-  if (!data || typeof data !== 'object') {
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    Array.isArray(data)
+  ) {
     throw new TypeError(
       'A transaction object is required.'
     );
@@ -82,15 +163,24 @@ function validateTransaction(data) {
   const amount = Number(data.amount);
 
   if (!Number.isFinite(amount) || amount <= 0) {
-    throw new Error('Transaction amount must be positive.');
+    throw new Error(
+      'Transaction amount must be positive.'
+    );
   }
 
   if (!['income', 'expense'].includes(data.type)) {
-    throw new Error('Invalid transaction type.');
+    throw new Error(
+      'Invalid transaction type.'
+    );
   }
 
-  if (typeof data.date !== 'string' || !data.date) {
-    throw new Error('A valid transaction date is required.');
+  if (
+    typeof data.date !== 'string' ||
+    !data.date
+  ) {
+    throw new Error(
+      'A valid transaction date is required.'
+    );
   }
 
   if (!data.cat || !data.method) {
@@ -105,15 +195,246 @@ function validateTransaction(data) {
   };
 }
 
+/* ---------- migration snapshot protection ---------- */
+
+function sameRecord(a, b) {
+  /*
+   * Both values originate from IndexedDB structured
+   * clones. This comparison detects changes between
+   * reading records and committing encrypted records.
+   */
+
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+async function commitEncryptedRecords(
+  userId,
+  originalRecords,
+  preparedRecords
+) {
+  const db = await openDatabase();
+
+  const transaction = db.transaction(
+    STORE,
+    'readwrite'
+  );
+
+  const completion = transactionDone(transaction);
+
+  try {
+    const store = transaction.objectStore(STORE);
+
+    const request = store
+      .index('userId')
+      .getAll(userId);
+
+    request.onsuccess = () => {
+      try {
+        const currentRecords = request.result;
+
+        if (
+          currentRecords.length !== originalRecords.length
+        ) {
+          throw new Error(
+            'Transactions changed during encryption migration. Please retry.'
+          );
+        }
+
+        const originalById = new Map(
+          originalRecords.map(record => [
+            record.id,
+            record
+          ])
+        );
+
+        for (const current of currentRecords) {
+          const original = originalById.get(current.id);
+
+          if (
+            !original ||
+            !sameRecord(current, original)
+          ) {
+            throw new Error(
+              'A transaction changed during encryption migration. No migration records were committed.'
+            );
+          }
+        }
+
+        for (const record of preparedRecords) {
+          store.put(record);
+        }
+
+      } catch (error) {
+        try {
+          transaction.abort();
+        } catch {
+          // The transaction may already have aborted.
+        }
+
+        console.error(
+          'Encryption migration commit failed:',
+          error
+        );
+      }
+    };
+
+    request.onerror = () => {
+      try {
+        transaction.abort();
+      } catch {
+        // The transaction may already have aborted.
+      }
+    };
+
+    await completion;
+
+  } catch (error) {
+    try {
+      transaction.abort();
+    } catch {
+      // The transaction may already have completed.
+    }
+
+    await completion.catch(() => {});
+
+    throw error;
+  }
+}
+
+/* ---------- atomic encryption migration ---------- */
+
+async function migratePlaintextRecords(
+  userId,
+  records,
+  key
+) {
+  const preparedRecords = [];
+
+  for (const record of records) {
+    if (record.userId !== userId) {
+      throw new Error(
+        'A transaction belongs to a different local account.'
+      );
+    }
+
+    if (record.encrypted === true) {
+      // Never silently accept invalid existing ciphertext.
+      await decryptTransaction(record, key);
+      continue;
+    }
+
+    if (
+      record.encrypted !== undefined &&
+      record.encrypted !== false
+    ) {
+      throw new Error(
+        'A transaction has an unknown encryption state.'
+      );
+    }
+
+    preparedRecords.push(
+      await encryptTransaction(record, key)
+    );
+  }
+
+  if (preparedRecords.length === 0) {
+    return 0;
+  }
+
+  await commitEncryptedRecords(
+    userId,
+    records,
+    preparedRecords
+  );
+
+  return preparedRecords.length;
+}
+
+/* ---------- initialization ---------- */
+
+/*
+ * Must only be called after the account's encryption
+ * key has been successfully unlocked.
+ */
+
+export async function initializeTransactionStore() {
+  const userId = await getLocalUserId();
+  const key = getActiveDataKey();
+
+  const migration = await get(
+    STORES.METADATA,
+    MIGRATION_KEY
+  );
+
+  if (
+    !migration ||
+    migration.userId !== userId
+  ) {
+    throw new Error(
+      'Transaction migration is incomplete or belongs to another local account.'
+    );
+  }
+
+  const records = await getAllByIndex(
+    STORE,
+    'userId',
+    userId
+  );
+
+  const migratedCount = await migratePlaintextRecords(
+    userId,
+    records,
+    key
+  );
+
+  const encryptedRecords = await getAllByIndex(
+    STORE,
+    'userId',
+    userId
+  );
+
+  const transactions = [];
+
+  for (const record of encryptedRecords) {
+    if (record.encrypted !== true) {
+      throw new Error(
+        'A transaction was not encrypted successfully.'
+      );
+    }
+
+    // Deleted records remain encrypted in storage.
+    if (record.deletedAt != null) continue;
+
+    transactions.push(
+      await decryptTransaction(record, key)
+    );
+  }
+
+  transactions.sort((a, b) => {
+    return b.date.localeCompare(a.date)
+      || b.ts - a.ts;
+  });
+
+  return {
+    userId,
+    transactions,
+    totalRecords: encryptedRecords.length,
+    migratedCount
+  };
+}
+
 /* ---------- create ---------- */
 
 export async function createTransaction(userId, data) {
   const currentUserId = await getLocalUserId();
 
   if (!userId || userId !== currentUserId) {
-    throw new Error('Invalid local account identity.');
+    throw new Error(
+      'Invalid local account identity.'
+    );
   }
 
+  const key = getActiveDataKey();
   const valid = validateTransaction(data);
   const now = Date.now();
 
@@ -128,7 +449,15 @@ export async function createTransaction(userId, data) {
     revision: 1
   };
 
-  await add(STORE, record);
+  const encryptedRecord = await encryptTransaction(
+    record,
+    key
+  );
+
+  await add(
+    STORE,
+    encryptedRecord
+  );
 
   return record;
 }
@@ -140,32 +469,62 @@ export async function updateTransaction(
   transactionId,
   data
 ) {
+  const currentUserId = await getLocalUserId();
+
+  if (!userId || userId !== currentUserId) {
+    throw new Error(
+      'Invalid local account identity.'
+    );
+  }
+
+  const key = getActiveDataKey();
+
   const existing = await get(
     STORE,
     transactionId
   );
 
-  if (!existing || existing.userId !== userId) {
-    throw new Error('Transaction not found.');
+  if (
+    !existing ||
+    existing.userId !== currentUserId
+  ) {
+    throw new Error(
+      'Transaction not found.'
+    );
   }
 
   if (existing.deletedAt != null) {
-    throw new Error('Deleted transactions cannot be edited.');
+    throw new Error(
+      'Deleted transactions cannot be edited.'
+    );
   }
 
+  const decrypted = existing.encrypted === true
+    ? await decryptTransaction(existing, key)
+    : existing;
+
   const valid = validateTransaction(data);
+  const now = Date.now();
 
   const updated = {
-    ...existing,
+    ...decrypted,
     ...valid,
-    id: existing.id,
-    userId: existing.userId,
-    createdAt: existing.createdAt,
-    updatedAt: Date.now(),
-    revision: existing.revision + 1
+    id: decrypted.id,
+    userId: currentUserId,
+    createdAt: decrypted.createdAt,
+    updatedAt: now,
+    revision: (decrypted.revision || 0) + 1
   };
 
-  await put(STORE, updated);
+  const encryptedRecord = await encryptTransaction(
+    updated,
+    key
+  );
+
+  await put(
+    STORE,
+    encryptedRecord
+  );
 
   return updated;
 }
@@ -176,27 +535,57 @@ export async function softDeleteTransaction(
   userId,
   transactionId
 ) {
+  const currentUserId = await getLocalUserId();
+
+  if (!userId || userId !== currentUserId) {
+    throw new Error(
+      'Invalid local account identity.'
+    );
+  }
+
+  const key = getActiveDataKey();
+
   const existing = await get(
     STORE,
     transactionId
   );
 
-  if (!existing || existing.userId !== userId) {
-    throw new Error('Transaction not found.');
+  if (
+    !existing ||
+    existing.userId !== currentUserId
+  ) {
+    throw new Error(
+      'Transaction not found.'
+    );
   }
 
-  if (existing.deletedAt != null) {
-    return existing;
+  const decrypted = existing.encrypted === true
+    ? await decryptTransaction(existing, key)
+    : existing;
+
+  if (decrypted.deletedAt != null) {
+    return decrypted;
   }
+
+  const now = Date.now();
 
   const deleted = {
-    ...existing,
-    deletedAt: Date.now(),
-    updatedAt: Date.now(),
-    revision: existing.revision + 1
+    ...decrypted,
+    deletedAt: now,
+    updatedAt: now,
+    revision: (decrypted.revision || 0) + 1
   };
 
-  await put(STORE, deleted);
+  // Re-encrypt even if the original record was plaintext.
+  const encryptedRecord = await encryptTransaction(
+    deleted,
+    key
+  );
+
+  await put(
+    STORE,
+    encryptedRecord
+  );
 
   return deleted;
 }

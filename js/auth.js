@@ -3,7 +3,6 @@
 
 import {
   $,
-  K,
   state,
   saveAuth,
   savePrefs
@@ -13,10 +12,32 @@ import {
   b64,
   rnd,
   hashPin,
-  bioRegister,
-  bioAuth,
   hasSecureCrypto
 } from './crypto.js';
+
+import {
+  initializeDataKey,
+  unlockDataKey,
+  clearActiveDataKey,
+  changeDataKeyPin,
+  hasLocalDataKey
+} from './key-manager.js';
+
+import {
+  STORES,
+  openDatabase,
+  requestToPromise,
+  transactionDone
+} from './storage/database.js';
+
+import {
+  getAllByIndex
+} from './storage/repositories.js';
+
+import {
+  getLocalUserId,
+  initializeTransactionStore
+} from './storage/transaction-store.js';
 
 import {
   toast,
@@ -27,8 +48,19 @@ import {
 } from './ui.js';
 
 import {
-  resetApplicationData
-} from './storage/reset.js';
+  signUp,
+  signIn,
+  getSession,
+  getCurrentUser,
+  isEmailVerified,
+  resendVerification,
+  signOut as cloudSignOut
+} from './cloud-auth.js';
+
+/* ---------- constants ---------- */
+
+const PENDING_SETUP_KEY = 'xt_pending_setup';
+const MIN_PASSWORD_LENGTH = 8;
 
 /* ---------- integration callbacks ---------- */
 
@@ -40,11 +72,12 @@ export function configureAuth({ resetForm, showTab }) {
   navigateToAdd = () => showTab('add');
 }
 
-/* ---------- initialization ---------- */
+/* ---------- internal state ---------- */
 
 let pinInitialized = false;
+let pendingEmail = '';
 
-/* ---------- profile validation ---------- */
+/* ---------- helpers ---------- */
 
 function validName(value) {
   return typeof value === 'string'
@@ -52,22 +85,177 @@ function validName(value) {
     && value.trim().length <= 80;
 }
 
+function validEmail(value) {
+  return /^\S+@\S+\.\S+$/.test(
+    String(value || '').trim()
+  );
+}
+
+function validPin(value, length) {
+  return (
+    [4, 6].includes(Number(length))
+    && new RegExp(`^\\d{${length}}$`).test(
+      String(value || '')
+    )
+  );
+}
+
+function getPinLength() {
+  return Number(state.auth?.pinLength) === 6 ? 6 : 4;
+}
+
+function setMessage(selector, message) {
+  const element = $(selector);
+
+  if (element) {
+    element.textContent = message || '';
+  }
+}
+
+function readPendingSetup() {
+  try {
+    const raw = localStorage.getItem(PENDING_SETUP_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePendingSetup(data) {
+  try {
+    localStorage.setItem(
+      PENDING_SETUP_KEY,
+      JSON.stringify(data)
+    );
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clearPendingSetup() {
+  try {
+    localStorage.removeItem(PENDING_SETUP_KEY);
+  } catch {}
+}
+
+/* ---------- local data verification ---------- */
+
+async function hasExistingLocalData() {
+  if (
+    state.auth
+    || (Array.isArray(state.items) && state.items.length > 0)
+  ) {
+    return true;
+  }
+
+  const userId = await getLocalUserId();
+
+  if (typeof userId !== 'string' || !userId) {
+    throw new Error(
+      'Local account identity is invalid. Registration cannot continue.'
+    );
+  }
+
+  const db = await openDatabase();
+
+  const transaction = db.transaction(
+    STORES.TRANSACTIONS,
+    'readonly'
+  );
+
+  const completion = transactionDone(transaction);
+
+  let records;
+
+  try {
+    records = await requestToPromise(
+      transaction
+        .objectStore(STORES.TRANSACTIONS)
+        .getAll()
+    );
+
+    await completion;
+  } catch (error) {
+    await completion.catch(() => {});
+    throw error;
+  }
+
+  if (!Array.isArray(records)) {
+    throw new Error(
+      'Could not verify existing financial records.'
+    );
+  }
+
+  for (const record of records) {
+    if (
+      !record
+      || typeof record !== 'object'
+      || typeof record.id !== 'string'
+      || !record.id
+      || typeof record.userId !== 'string'
+      || !record.userId
+    ) {
+      return true;
+    }
+
+    if (record.userId !== userId) {
+      return true;
+    }
+  }
+
+  return records.length > 0;
+}
+
+function isLegacyPinHash() {
+  return Boolean(
+    state.auth?.hash
+    && /^f\d{1,10}$/.test(state.auth.hash)
+  );
+}
+
 /* ---------- PIN interface ---------- */
 
 function updateDots() {
-  [...$('#dots').children].forEach((dot, index) => {
-    dot.classList.toggle('f', index < state.pinBuf.length);
+  const dots = $('#dots');
+
+  if (!dots) return;
+
+  const length = getPinLength();
+
+  while (dots.children.length < length) {
+    dots.appendChild(document.createElement('i'));
+  }
+
+  while (dots.children.length > length) {
+    dots.lastElementChild.remove();
+  }
+
+  [...dots.children].forEach((dot, index) => {
+    dot.classList.toggle(
+      'f',
+      index < state.pinBuf.length
+    );
   });
 }
 
 function setPinMode(on) {
-  $('#pinArea').hidden = !on;
-  $('#bioBtn').hidden = !state.auth?.bio || on;
-  $('#modeBtn').hidden = !state.auth?.bio;
+  const hasBio = Boolean(state.auth?.bio);
 
-  $('#modeBtn').textContent = on
-    ? 'Use Touch ID / Face ID'
-    : 'Use PIN';
+  const pinArea = $('#pinArea');
+  const bioButton = $('#bioBtn');
+  const modeButton = $('#modeBtn');
+
+  if (pinArea) pinArea.hidden = !on;
+  if (bioButton) bioButton.hidden = !hasBio || on;
+  if (modeButton) modeButton.hidden = !hasBio;
+
+  if (modeButton) {
+    modeButton.textContent = on
+      ? 'Use Touch ID / Face ID'
+      : 'Use PIN';
+  }
 }
 
 /* ---------- lockout ---------- */
@@ -77,18 +265,22 @@ function checkLockout() {
 
   const tick = () => {
     const left = Math.ceil(
-      (state.prefs.lockUntil - Date.now()) / 1000
+      ((state.prefs.lockUntil || 0) - Date.now()) / 1000
     );
 
     if (left > 0) {
-      $('#lkMsg').textContent =
-        `Too many attempts. Try again in ${left}s`;
+      setMessage(
+        '#lkMsg',
+        `Too many attempts. Try again in ${left}s`
+      );
 
       return true;
     }
 
-    if ($('#lkMsg').textContent.startsWith('Too many')) {
-      $('#lkMsg').textContent = '';
+    const message = $('#lkMsg');
+
+    if (message?.textContent.startsWith('Too many')) {
+      message.textContent = '';
     }
 
     return false;
@@ -96,7 +288,9 @@ function checkLockout() {
 
   if (tick()) {
     state.cdTimer = setInterval(() => {
-      if (!tick()) clearInterval(state.cdTimer);
+      if (!tick()) {
+        clearInterval(state.cdTimer);
+      }
     }, 1000);
   }
 }
@@ -104,29 +298,58 @@ function checkLockout() {
 /* ---------- lock and unlock ---------- */
 
 export function showLock() {
+  state.unlocked = false;
+  state.encryptionKey = null;
+  state.items = [];
+
+  clearActiveDataKey();
+
+  if (!state.auth?.hash || isLegacyPinHash()) {
+    show('signIn');
+    return;
+  }
+
   state.pinBuf = '';
 
   updateDots();
 
-  $('#lkMsg').textContent = '';
-  $('#lkEmail').textContent =
-    `Welcome back, ${state.auth.name.trim()}`;
+  setMessage('#lkMsg', '');
 
-  $('#bioBtn').hidden = !state.auth.bio;
+  const displayName =
+    state.auth.displayName
+    || state.auth.name
+    || 'there';
+
+  setMessage('#lkEmail', `Welcome back, ${displayName}`);
+
+  const bioButton = $('#bioBtn');
+
+  if (bioButton) {
+    bioButton.hidden = !state.auth.bio;
+  }
 
   setPinMode(!state.auth.bio);
 
   show('lock');
+
   checkLockout();
 }
 
-export function unlock() {
+export async function unlock() {
+  /*
+   * Load and decrypt transactions before exposing
+   * the main application.
+   */
+  const storage = await initializeTransactionStore();
+
+  state.items = storage.transactions;
+
   state.unlocked = true;
 
   try {
-    navigator.storage
-      && navigator.storage.persist
-      && navigator.storage.persist();
+    if (navigator.storage?.persist) {
+      navigator.storage.persist();
+    }
   } catch {}
 
   show('main');
@@ -140,8 +363,13 @@ export function lockApp() {
 
   state.unlocked = false;
 
-  $('#sheet').classList.remove('on');
-  $('#note').blur();
+  state.encryptionKey = null;
+  state.items = [];
+
+  clearActiveDataKey();
+
+  $('#sheet')?.classList.remove('on');
+  $('#note')?.blur();
 
   showLock();
 }
@@ -151,9 +379,18 @@ export function lockApp() {
 async function tryPin() {
   if (
     state.busy
-    || state.prefs.lockUntil > Date.now()
+    || (state.prefs.lockUntil || 0) > Date.now()
   ) {
     return checkLockout();
+  }
+
+  if (!state.auth?.salt || !state.auth?.hash) {
+    setMessage(
+      '#lkMsg',
+      'Local security information is unavailable.'
+    );
+
+    return;
   }
 
   state.busy = true;
@@ -170,20 +407,17 @@ async function tryPin() {
       state.auth.salt
     );
 
-    if (hash === state.auth.hash) {
-      state.prefs.fails = 0;
-      state.prefs.lockUntil = 0;
-
-      savePrefs();
-
-      unlock();
-    } else {
-      state.prefs.fails++;
+    if (hash !== state.auth.hash) {
+      state.prefs.fails =
+        (state.prefs.fails || 0) + 1;
 
       if (state.prefs.fails % 5 === 0) {
         state.prefs.lockUntil = Date.now()
           + Math.min(
-            30000 * Math.pow(2, state.prefs.fails / 5 - 1),
+            30000 * Math.pow(
+              2,
+              state.prefs.fails / 5 - 1
+            ),
             900000
           );
       }
@@ -195,13 +429,73 @@ async function tryPin() {
       if (state.prefs.lockUntil > Date.now()) {
         checkLockout();
       } else {
-        $('#lkMsg').textContent =
-          `Wrong PIN · ${5 - state.prefs.fails % 5} tries left`;
+        setMessage(
+          '#lkMsg',
+          `Wrong PIN · ${5 - state.prefs.fails % 5} tries left`
+        );
       }
+
+      return;
     }
+
+    /*
+     * Correct PIN: inspect records before deciding
+     * whether a new encryption key can be created.
+     */
+    const userId = await getLocalUserId();
+
+    const records = await getAllByIndex(
+      STORES.TRANSACTIONS,
+      'userId',
+      userId
+    );
+
+    const keyExists = await hasLocalDataKey();
+
+    if (keyExists) {
+      state.encryptionKey = await unlockDataKey(
+        submittedPin
+      );
+    } else {
+      const encryptedRecords = records.some(
+        record => record.encrypted === true
+      );
+
+      if (encryptedRecords) {
+        throw new Error(
+          'Encrypted financial records exist, but their local encryption key is missing. Recovery is required. Do not reset this application or clear browser data.'
+        );
+      }
+
+      /*
+       * Existing plaintext records can be migrated
+       * after PIN verification.
+       */
+      await initializeDataKey(submittedPin);
+    }
+
+    state.prefs.fails = 0;
+    state.prefs.lockUntil = 0;
+
+    savePrefs();
+
+    /*
+     * This loads encrypted transactions and migrates
+     * any remaining plaintext records.
+     */
+    await unlock();
+
   } catch (error) {
-    $('#lkMsg').textContent =
-      error.message || 'PIN verification failed. Please reload and try again.';
+    state.encryptionKey = null;
+    state.items = [];
+
+    clearActiveDataKey();
+
+    setMessage(
+      '#lkMsg',
+      error.message || 'PIN verification failed.'
+    );
+
   } finally {
     state.busy = false;
   }
@@ -210,128 +504,655 @@ async function tryPin() {
 /* ---------- keypad ---------- */
 
 function buildPad(element, keys) {
+  if (!element) return;
+
   element.innerHTML = keys.map(key => {
     return key === ''
       ? '<span></span>'
-      : `<button data-k="${key}">${key === 'b' ? '⌫' : key}</button>`;
+      : `<button type="button" data-k="${key}">${key === 'b' ? '⌫' : key}</button>`;
   }).join('');
 }
 
-/* ---------- complete application reset ---------- */
+/* ---------- local credentials ---------- */
 
-async function wipe() {
+async function prepareLocalCredentials({
+  accountName,
+  displayName,
+  email,
+  pin,
+  pinLength
+}) {
+  const salt = b64(rnd(16));
+  const hash = await hashPin(pin, salt);
+
+  return {
+    name: accountName,
+    accountName,
+    displayName,
+    email,
+    salt,
+    hash,
+    pinLength,
+    createdAt: new Date().toISOString()
+  };
+}
+
+/* ---------- email verification ---------- */
+
+function showVerification(email) {
+  pendingEmail = email || '';
+
+  setMessage('#verificationEmail', pendingEmail);
+
+  setMessage(
+    '#verificationMsg',
+    'Check your inbox and follow the verification link.'
+  );
+
+  show('verification');
+}
+
+async function completePendingSetup(user) {
+  const pending = readPendingSetup();
+
+  if (!pending) {
+    return false;
+  }
+
+  if (!user || !isEmailVerified(user)) {
+    throw new Error('Email verification is required.');
+  }
+
+  if (
+    String(pending.email || '').toLowerCase()
+    !== String(user.email || '').toLowerCase()
+  ) {
+    throw new Error(
+      'The verified email does not match this registration.'
+    );
+  }
+
+  /*
+   * Verify that this pending registration belongs
+   * to the same local identity that owns the DEK.
+   */
+  const localUserId = await getLocalUserId();
+
+  if (
+    typeof pending.localUserId !== 'string'
+    || !pending.localUserId
+    || pending.localUserId !== localUserId
+  ) {
+    throw new Error(
+      'Pending registration does not match this device’s local account identity. Existing data and encryption keys have been preserved. Do not reset the application.'
+    );
+  }
+
+  if (await hasExistingLocalData()) {
+    throw new Error(
+      'Existing local account or financial data was detected. Registration cannot replace it.'
+    );
+  }
+
+  /*
+   * The key store independently verifies that
+   * the encryption key belongs to this local identity.
+   */
+  if (!(await hasLocalDataKey())) {
+    throw new Error(
+      'The registration encryption key is missing. Do not reset browser data. A safe registration recovery step is required.'
+    );
+  }
+
+  const previousAuth = state.auth;
+
+  state.auth = {
+    ...pending,
+    email: user.email,
+    cloudUserId: user.id
+  };
+
+  if (!saveAuth()) {
+    state.auth = previousAuth;
+
+    throw new Error(
+      'Could not save local security information.'
+    );
+  }
+
+  clearPendingSetup();
+
+  return true;
+}
+
+async function checkVerification() {
+  setMessage(
+    '#verificationMsg',
+    'Checking verification status...'
+  );
+
   try {
-    await resetApplicationData();
-  } catch (error) {
-    console.error('Forgot PIN reset failed:', error);
+    const user = await getCurrentUser();
 
-    toast(
-      error.message || 'Could not reset application data'
+    if (!user) {
+      setMessage(
+        '#verificationMsg',
+        'No active cloud session. Sign in after verifying your email.'
+      );
+
+      return;
+    }
+
+    if (!isEmailVerified(user)) {
+      setMessage(
+        '#verificationMsg',
+        'Your email is not verified yet. Open the verification link in your email.'
+      );
+
+      return;
+    }
+
+    if (readPendingSetup()) {
+      await completePendingSetup(user);
+    } else if (state.auth?.cloudUserId) {
+      if (state.auth.cloudUserId !== user.id) {
+        await cloudSignOut();
+
+        setMessage(
+          '#verificationMsg',
+          'This device belongs to a different cloud account. Existing local data has been preserved.'
+        );
+
+        return;
+      }
+    }
+
+    if (!state.auth?.hash) {
+      await cloudSignOut();
+
+      setMessage(
+        '#verificationMsg',
+        'Email verified. Local device setup or recovery is still required.'
+      );
+
+      return;
+    }
+
+    setMessage(
+      '#verificationMsg',
+      'Email verified successfully.'
+    );
+
+    showLock();
+
+  } catch (error) {
+    try {
+      await cloudSignOut();
+    } catch {}
+
+    setMessage(
+      '#verificationMsg',
+      error.message || 'Could not check email verification.'
     );
   }
 }
 
-/* ---------- account setup ---------- */
+/* ---------- registration and sign-in ---------- */
 
 export function setupAuth() {
   if (pinInitialized) return;
 
   pinInitialized = true;
 
+  /* ---------- registration PIN length ---------- */
+
+  const pinLengthSelect = $('#suPinLength');
+
+  function updateRegistrationPinFields() {
+    const length =
+      Number(pinLengthSelect.value) === 6 ? 6 : 4;
+
+    for (const selector of ['#suPin', '#suPin2']) {
+      const input = $(selector);
+
+      if (!input) continue;
+
+      input.maxLength = length;
+      input.placeholder = `Enter ${length}-digit PIN`;
+      input.pattern = `[0-9]{${length}}`;
+
+      input.value = input.value.slice(0, length);
+    }
+  }
+
+  pinLengthSelect.addEventListener(
+    'change',
+    updateRegistrationPinFields
+  );
+
+  updateRegistrationPinFields();
+
   $('#setupForm').addEventListener('input', event => {
-    if (event.target.type === 'password') {
-      event.target.value = event.target.value.replace(/\D/g, '');
+    if (
+      event.target.id === 'suPin'
+      || event.target.id === 'suPin2'
+    ) {
+      event.target.value =
+        event.target.value.replace(/\D/g, '');
     }
   });
 
-  /* ---------- new account creation ---------- */
+  /* ---------- registration ---------- */
 
   $('#setupForm').addEventListener('submit', async event => {
     event.preventDefault();
 
-    const name = $('#suName').value.trim();
-    const email = $('#suEmail').value.trim();
+    if (state.busy) return;
+
+    const accountName = $('#suName').value.trim();
+    const displayName = $('#suDisplayName').value.trim();
+    const email = $('#suEmail').value.trim().toLowerCase();
+    const password = $('#suPassword').value;
+    const pinLength = Number($('#suPinLength').value);
     const pin1 = $('#suPin').value;
     const pin2 = $('#suPin2').value;
+
     const message = $('#suMsg');
 
     message.textContent = '';
 
-    if (!validName(name)) {
-      $('#suName').focus();
-      return message.textContent = 'Enter your full name';
-    }
-
-    if (!/^\S+@\S+\.\S+$/.test(email)) {
-      return message.textContent = 'Enter a valid email';
-    }
-
-    if (!/^\d{4}$/.test(pin1)) {
-      return message.textContent = 'PIN must be exactly 4 digits';
-    }
-
-    if (pin1 !== pin2) {
-      return message.textContent = 'PINs do not match';
-    }
-
-    if (!hasSecureCrypto()) {
-      return message.textContent =
-        'Secure PIN protection requires HTTPS or localhost.';
-    }
-
     try {
-      let bio = null;
-      let note = '';
+      if (await hasExistingLocalData()) {
+        message.textContent =
+          'This device already contains a local account or financial history. New registration cannot replace it. Your existing data has been preserved.';
 
-      if ($('#suBio').checked && state.bioAvail) {
-        try {
-          bio = await bioRegister(email);
-        } catch {
-          note = 'Face ID / Touch ID not enabled – you can retry in Settings.';
-        }
-      }
-
-      const salt = b64(rnd(16));
-      const hash = await hashPin(pin1, salt);
-
-      const previousAuth = state.auth;
-
-      state.auth = {
-        name,
-        email,
-        salt,
-        hash
-      };
-
-      if (bio) state.auth.bio = bio;
-
-      if (!saveAuth()) {
-        state.auth = previousAuth;
         return;
       }
 
-      if (note) toast(note);
-
-      unlock();
     } catch (error) {
       message.textContent =
-        error.message || 'Could not create secure PIN protection. Please try again.';
+        error.message || 'Could not verify existing local data.';
+
+      return;
+    }
+
+    if (!validName(accountName)) {
+      message.textContent = 'Enter a valid account name.';
+      $('#suName').focus();
+      return;
+    }
+
+    if (!validName(displayName)) {
+      message.textContent = 'Enter a valid display name.';
+      $('#suDisplayName').focus();
+      return;
+    }
+
+    if (!validEmail(email)) {
+      message.textContent = 'Enter a valid email address.';
+      $('#suEmail').focus();
+      return;
+    }
+
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      message.textContent =
+        `Password must contain at least ${MIN_PASSWORD_LENGTH} characters.`;
+
+      $('#suPassword').focus();
+      return;
+    }
+
+    if (![4, 6].includes(pinLength)) {
+      message.textContent = 'Choose a valid PIN length.';
+      return;
+    }
+
+    if (!validPin(pin1, pinLength)) {
+      message.textContent =
+        `PIN must contain exactly ${pinLength} digits.`;
+
+      $('#suPin').focus();
+      return;
+    }
+
+    if (!validPin(pin2, pinLength)) {
+      message.textContent =
+        `Confirmation PIN must contain exactly ${pinLength} digits.`;
+
+      $('#suPin2').focus();
+      return;
+    }
+
+    if (pin1 !== pin2) {
+      message.textContent = 'PINs do not match.';
+      $('#suPin2').focus();
+      return;
+    }
+
+    if (!hasSecureCrypto()) {
+      message.textContent =
+        'Secure registration requires HTTPS or localhost.';
+
+      return;
+    }
+
+    state.busy = true;
+
+    const submitButton =
+      $('#setupForm').querySelector('[type="submit"]');
+
+    submitButton.disabled = true;
+
+    try {
+      /*
+       * Capture the local identity before creating
+       * the key and pending registration.
+       */
+      const localUserId = await getLocalUserId();
+
+      if (
+        typeof localUserId !== 'string'
+        || !localUserId
+      ) {
+        throw new Error(
+          'Local account identity is invalid. Registration cannot continue.'
+        );
+      }
+
+      const localCredentials =
+        await prepareLocalCredentials({
+          accountName,
+          displayName,
+          email,
+          pin: pin1,
+          pinLength
+        });
+
+      /*
+       * Bind pending registration to this local identity.
+       */
+      localCredentials.localUserId = localUserId;
+
+      /*
+       * Never silently replace an existing encryption key.
+       */
+      const existingKey = await hasLocalDataKey();
+
+      if (existingKey && !readPendingSetup()) {
+        throw new Error(
+          'An existing encryption key was detected on this device. Registration cannot overwrite it.'
+        );
+      }
+
+      if (!existingKey) {
+        await initializeDataKey(pin1);
+      }
+
+      if (!savePendingSetup(localCredentials)) {
+        throw new Error(
+          'Could not save registration progress on this device.'
+        );
+      }
+
+      await signUp({ email, password });
+
+      showVerification(email);
+
+      setMessage(
+        '#verificationMsg',
+        'Your account has been created. Verify your email before continuing.'
+      );
+
+    } catch (error) {
+      message.textContent =
+        error.message || 'Could not create your account.';
+
+    } finally {
+      state.busy = false;
+      submitButton.disabled = false;
     }
   });
 
-  /* ---------- existing account profile completion ---------- */
+  /* ---------- registration / sign-in navigation ---------- */
+
+  $('#showSignIn').addEventListener('click', () => {
+    show('signIn');
+    setMessage('#siMsg', '');
+  });
+
+  $('#showSignUp').addEventListener('click', () => {
+    show('setup');
+    setMessage('#suMsg', '');
+  });
+
+  /* ---------- sign-in ---------- */
+
+  $('#signInForm').addEventListener('submit', async event => {
+    event.preventDefault();
+
+    if (state.busy) return;
+
+    const email = $('#siEmail').value.trim().toLowerCase();
+    const password = $('#siPassword').value;
+
+    setMessage('#siMsg', '');
+
+    if (!validEmail(email) || !password) {
+      setMessage('#siMsg', 'Enter your email and password.');
+      return;
+    }
+
+    state.busy = true;
+
+    const button =
+      $('#signInForm').querySelector('[type="submit"]');
+
+    button.disabled = true;
+
+    try {
+      const result = await signIn({ email, password });
+      const user = result.user;
+
+      if (!user || !isEmailVerified(user)) {
+        showVerification(email);
+
+        setMessage(
+          '#verificationMsg',
+          'Email verification is required before accessing ExpenseTracker.'
+        );
+
+        return;
+      }
+
+      if (readPendingSetup()) {
+        try {
+          await completePendingSetup(user);
+        } catch (error) {
+          try {
+            await cloudSignOut();
+          } catch {}
+
+          throw error;
+        }
+
+        showLock();
+        return;
+      }
+
+      if (!state.auth?.hash) {
+        await cloudSignOut();
+
+        setMessage(
+          '#siMsg',
+          'Cloud sign-in succeeded, but this device needs encryption-key recovery before financial data can be restored. Recovery is not implemented yet.'
+        );
+
+        return;
+      }
+
+      if (
+        state.auth.cloudUserId
+        && state.auth.cloudUserId !== user.id
+      ) {
+        await cloudSignOut();
+
+        showLock();
+
+        setMessage(
+          '#lkMsg',
+          'Cloud account mismatch. Your local account remains unchanged.'
+        );
+
+        return;
+      }
+
+      if (!state.auth.cloudUserId) {
+        await cloudSignOut();
+
+        showLock();
+
+        setMessage(
+          '#lkMsg',
+          'Local account preserved. Cloud migration is not yet available, so no account association was made.'
+        );
+
+        return;
+      }
+
+      showLock();
+
+    } catch (error) {
+      setMessage(
+        '#siMsg',
+        error.message || 'Sign-in failed.'
+      );
+
+    } finally {
+      state.busy = false;
+      button.disabled = false;
+    }
+  });
+
+  /* ---------- verification actions ---------- */
+
+  $('#checkVerification').addEventListener(
+    'click',
+    checkVerification
+  );
+
+  $('#resendVerification').addEventListener(
+    'click',
+    async () => {
+      if (!pendingEmail) return;
+
+      const button = $('#resendVerification');
+
+      button.disabled = true;
+
+      try {
+        await resendVerification(pendingEmail);
+
+        setMessage(
+          '#verificationMsg',
+          'A new verification email has been sent.'
+        );
+
+      } catch (error) {
+        setMessage(
+          '#verificationMsg',
+          error.message || 'Could not resend verification email.'
+        );
+
+      } finally {
+        button.disabled = false;
+      }
+    }
+  );
+
+  $('#changeVerificationEmail').addEventListener(
+    'click',
+    async () => {
+      const pending = readPendingSetup();
+
+      if (!pending) {
+        setMessage(
+          '#verificationMsg',
+          'Email changes for existing accounts must be handled through cloud account settings.'
+        );
+
+        return;
+      }
+
+      const email = prompt('Enter your new email address:');
+
+      if (!email) return;
+
+      if (!validEmail(email)) {
+        setMessage(
+          '#verificationMsg',
+          'Enter a valid email address.'
+        );
+
+        return;
+      }
+
+      try {
+        await cloudSignOut();
+
+        clearPendingSetup();
+
+        $('#suEmail').value = email.trim().toLowerCase();
+
+        show('setup');
+
+        setMessage(
+          '#suMsg',
+          'Please create your account again using the new email address.'
+        );
+
+      } catch (error) {
+        setMessage(
+          '#verificationMsg',
+          error.message || 'Could not change email address.'
+        );
+      }
+    }
+  );
+
+  $('#verificationSignOut').addEventListener(
+    'click',
+    async () => {
+      try {
+        await cloudSignOut();
+        show('signIn');
+
+      } catch (error) {
+        setMessage(
+          '#verificationMsg',
+          error.message || 'Could not sign out.'
+        );
+      }
+    }
+  );
+
+  /* ---------- existing profile completion ---------- */
 
   $('#profileSetupForm').addEventListener('submit', event => {
     event.preventDefault();
 
-    const name = $('#profileSetupName').value.trim();
+    const displayName = $('#profileSetupName').value.trim();
     const message = $('#profileSetupMsg');
 
     message.textContent = '';
 
-    if (!validName(name)) {
-      message.textContent = 'Enter your full name';
+    if (!validName(displayName)) {
+      message.textContent = 'Enter a valid display name.';
       $('#profileSetupName').focus();
+      return;
+    }
+
+    if (!state.auth) {
+      message.textContent = 'Local account information is unavailable.';
       return;
     }
 
@@ -339,12 +1160,16 @@ export function setupAuth() {
 
     state.auth = {
       ...state.auth,
-      name
+      displayName,
+      name: state.auth.accountName || state.auth.name
     };
 
     if (!saveAuth()) {
       state.auth = previousAuth;
-      message.textContent = 'Could not save your profile. Please try again.';
+
+      message.textContent =
+        'Could not save your profile. Please try again.';
+
       return;
     }
 
@@ -365,43 +1190,32 @@ export function setupAuth() {
 
     if (key === 'b') {
       state.pinBuf = state.pinBuf.slice(0, -1);
-    } else if (state.pinBuf.length < 4) {
+    } else if (state.pinBuf.length < getPinLength()) {
       state.pinBuf += key;
     }
 
     updateDots();
 
-    if (state.pinBuf.length === 4) {
+    if (state.pinBuf.length === getPinLength()) {
       tryPin();
     }
   });
 
   /* ---------- biometric unlock ---------- */
 
-  $('#bioBtn').addEventListener('click', async () => {
-    $('#lkMsg').textContent = '';
+  $('#bioBtn').addEventListener('click', () => {
+    setMessage(
+      '#lkMsg',
+      'Biometric key protection is not yet configured. Use your PIN instead.'
+    );
 
-    try {
-      await bioAuth();
-
-      state.prefs.fails = 0;
-      state.prefs.lockUntil = 0;
-
-      savePrefs();
-
-      unlock();
-    } catch {
-      $('#lkMsg').textContent =
-        'Biometric unlock failed – use your PIN instead.';
-
-      setPinMode(true);
-    }
+    setPinMode(true);
   });
 
   $('#modeBtn').addEventListener('click', () => {
     setPinMode($('#pinArea').hidden);
 
-    $('#lkMsg').textContent = '';
+    setMessage('#lkMsg', '');
 
     checkLockout();
   });
@@ -409,22 +1223,11 @@ export function setupAuth() {
   /* ---------- forgotten PIN ---------- */
 
   $('#forgot').addEventListener('click', async () => {
-    const result = await ask(
-      'Reset the app?',
-      'This permanently deletes all local transactions, deleted records, account credentials, preferences, encryption keys, recovery material and synchronization metadata. Only an exported backup can restore your transaction history. This cannot be undone.',
-      [
-        {
-          label: 'Erase everything & reset',
-          v: 1,
-          cls: 'red'
-        },
-        CANCEL
-      ]
+    await ask(
+      'PIN recovery is not available yet',
+      'Your financial records are preserved. Resetting this device would permanently erase local data, and cloud recovery has not been implemented. Do not clear browser data or reset the application. PIN recovery will be available after the recovery system is completed.',
+      [CANCEL]
     );
-
-    if (result === 1) {
-      await wipe();
-    }
   });
 }
 
@@ -442,7 +1245,8 @@ export function setupAutoLock() {
       && state.hiddenAt
       && Date.now() > state.noLockUntil
       && state.prefs.autolock >= 0
-      && Date.now() - state.hiddenAt >= state.prefs.autolock * 1000
+      && Date.now() - state.hiddenAt
+        >= state.prefs.autolock * 1000
     ) {
       lockApp();
     }
@@ -453,79 +1257,109 @@ export function setupAutoLock() {
 
 /* ---------- account initialization ---------- */
 
-export function initializeAccount() {
-  const legacyAccount = (
-    state.auth
-    && typeof state.auth.hash === 'string'
-    && /^f\d{1,10}$/.test(state.auth.hash)
-  );
+export async function initializeAccount() {
+  if (isLegacyPinHash()) {
+    show('signIn');
 
-  if (legacyAccount) {
-    const previousEmail = state.auth.email || '';
+    setMessage(
+      '#siMsg',
+      'This local account uses an older security format. Its data has been preserved. A safe credential migration is required before PIN unlock can continue.'
+    );
 
-    localStorage.removeItem(K.auth);
-
-    state.auth = null;
-
-    $('#suEmail').value = previousEmail;
-
-    $('#suMsg').textContent =
-      'Security update: please create a new PIN. Your transactions and settings are preserved.';
-  }
-
-  if (!state.auth || !state.auth.hash) {
-    show('setup');
     return;
   }
 
-  /* Existing accounts must complete their profile first. */
-
-  if (!validName(state.auth.name)) {
-    $('#profileSetupName').value = '';
-    $('#profileSetupMsg').textContent = '';
-
-    show('profileSetup');
+  if (state.auth?.hash) {
+    showLock();
     return;
   }
 
-  showLock();
+  const pending = readPendingSetup();
+
+  if (pending) {
+    showVerification(pending.email);
+
+    try {
+      const session = await getSession();
+
+      if (session?.user) {
+        const user = await getCurrentUser();
+
+        if (user && isEmailVerified(user)) {
+          await completePendingSetup(user);
+          showLock();
+        }
+      }
+
+    } catch (error) {
+      setMessage(
+        '#verificationMsg',
+        error.message
+          || 'Registration is pending verification. Connect to the internet to check your verification status.'
+      );
+    }
+
+    return;
+  }
+
+  if (await hasExistingLocalData()) {
+    show('signIn');
+
+    setMessage(
+      '#siMsg',
+      'Local financial data exists, but local security credentials are unavailable. Recovery is required. Existing data has not been deleted.'
+    );
+
+    return;
+  }
+
+  show('signIn');
 }
 
 /* ---------- change PIN dialog ---------- */
 
 export async function changePin() {
   if (!state.auth?.salt || !state.auth?.hash) {
-    toast('Account security information is unavailable');
+    toast('Account security information is unavailable.');
     return;
   }
+
+  const currentLength = getPinLength();
 
   const dialog = document.createElement('dialog');
 
   dialog.style.cssText = `
-    width: min(90%, 360px);
-    max-width: 360px;
-    padding: 24px;
-    border: 1px solid #333;
-    border-radius: 16px;
-    background: #111;
-    color: #fff;
+    width:min(90%,360px);
+    max-width:360px;
+    padding:24px;
+    border:1px solid #333;
+    border-radius:16px;
+    background:#111;
+    color:#fff;
   `;
 
   dialog.innerHTML = `
     <form id="pinChangeForm">
       <h3 style="margin:0 0 18px">Change PIN</h3>
 
-      <label for="oldPin">Current PIN</label>
+      <label for="oldPin">Current ${currentLength}-digit PIN</label>
       <input
         id="oldPin"
         type="password"
         inputmode="numeric"
-        maxlength="4"
-        pattern="[0-9]{4}"
+        maxlength="${currentLength}"
+        pattern="[0-9]{${currentLength}}"
         autocomplete="current-password"
         required
         style="display:block;width:100%;box-sizing:border-box;margin:8px 0 16px;padding:12px;border-radius:8px"
       >
+
+      <label for="newPinLength">New PIN length</label>
+      <select id="newPinLength" required
+        style="display:block;width:100%;margin:8px 0 16px;padding:12px">
+        <option value="4">4 digits</option>
+        <option value="6">6 digits</option>
+      </select>
 
       <label for="newPin">New PIN</label>
       <input
@@ -547,8 +1381,8 @@ export async function changePin() {
         maxlength="4"
         pattern="[0-9]{4}"
         autocomplete="new-password"
-        required
         style="display:block;width:100%;box-sizing:border-box;margin:8px 0 12px;padding:12px;border-radius:8px"
+        required
       >
 
       <p id="pinChangeError" role="alert"
@@ -568,11 +1402,29 @@ export async function changePin() {
   const oldInput = dialog.querySelector('#oldPin');
   const newInput = dialog.querySelector('#newPin');
   const confirmInput = dialog.querySelector('#confirmPin');
+  const lengthSelect = dialog.querySelector('#newPinLength');
   const errorMessage = dialog.querySelector('#pinChangeError');
+
+  lengthSelect.value = String(currentLength);
+
+  function updateNewPinLength() {
+    const length = Number(lengthSelect.value);
+
+    for (const input of [newInput, confirmInput]) {
+      input.maxLength = length;
+      input.pattern = `[0-9]{${length}}`;
+      input.placeholder = `Enter ${length}-digit PIN`;
+      input.value = input.value.slice(0, length);
+    }
+
+    errorMessage.textContent = '';
+  }
+
+  lengthSelect.addEventListener('change', updateNewPinLength);
 
   [oldInput, newInput, confirmInput].forEach(input => {
     input.addEventListener('input', () => {
-      input.value = input.value.replace(/\D/g, '').slice(0, 4);
+      input.value = input.value.replace(/\D/g, '');
     });
   });
 
@@ -593,32 +1445,44 @@ export async function changePin() {
       const oldPin = oldInput.value;
       const newPin = newInput.value;
       const confirmPin = confirmInput.value;
+      const newLength = Number(lengthSelect.value);
 
-      if (!/^\d{4}$/.test(oldPin)) {
-        errorMessage.textContent = 'Enter your current 4-digit PIN';
+      if (!validPin(oldPin, currentLength)) {
+        errorMessage.textContent =
+          `Enter your current ${currentLength}-digit PIN.`;
         return;
       }
 
-      if (!/^\d{4}$/.test(newPin)) {
-        errorMessage.textContent = 'New PIN must be 4 digits';
+      if (!validPin(newPin, newLength)) {
+        errorMessage.textContent =
+          `New PIN must contain exactly ${newLength} digits.`;
+        return;
+      }
+
+      if (!validPin(confirmPin, newLength)) {
+        errorMessage.textContent =
+          `Confirmation PIN must contain exactly ${newLength} digits.`;
         return;
       }
 
       if (newPin !== confirmPin) {
-        errorMessage.textContent = 'New PINs do not match';
+        errorMessage.textContent = 'New PINs do not match.';
         return;
       }
 
       if (oldPin === newPin) {
-        errorMessage.textContent = 'New PIN must differ from current PIN';
+        errorMessage.textContent =
+          'New PIN must differ from your current PIN.';
         return;
       }
 
-      result = { oldPin, newPin };
+      result = { oldPin, newPin, newLength };
+
       dialog.close();
     });
   });
 
+  updateNewPinLength();
   dialog.showModal();
 
   const pinValues = await pinValuesPromise;
@@ -632,32 +1496,67 @@ export async function changePin() {
     );
 
     if (currentHash !== state.auth.hash) {
-      toast('Current PIN is wrong');
+      toast('Current PIN is incorrect.');
       return;
+    }
+
+    /*
+     * Rewrap the same DEK before changing the local
+     * PIN verifier. Existing encrypted data is unaffected.
+     */
+    const keyExists = await hasLocalDataKey();
+
+    if (keyExists) {
+      await changeDataKeyPin(
+        pinValues.oldPin,
+        pinValues.newPin
+      );
     }
 
     const previousAuth = { ...state.auth };
     const salt = b64(rnd(16));
-    const hash = await hashPin(pinValues.newPin, salt);
+
+    const hash = await hashPin(
+      pinValues.newPin,
+      salt
+    );
 
     state.auth = {
       ...state.auth,
       salt,
-      hash
+      hash,
+      pinLength: pinValues.newLength
     };
 
     if (!saveAuth()) {
       state.auth = previousAuth;
-      toast('Could not save new PIN');
+
+      if (keyExists) {
+        try {
+          await changeDataKeyPin(
+            pinValues.newPin,
+            pinValues.oldPin
+          );
+        } catch {
+          toast(
+            'PIN metadata could not be saved and key rollback failed. Keep this device open and contact support.'
+          );
+          return;
+        }
+      }
+
+      toast('Could not save the new PIN.');
       return;
     }
 
-    toast('PIN changed successfully');
+    state.pinBuf = '';
+    updateDots();
+
+    toast('PIN changed successfully.');
+
     return true;
 
   } catch (error) {
-    toast(
-      error.message || 'Could not update PIN. Please try again.'
-    );
+    toast(error.message || 'Could not update PIN.');
   }
 }

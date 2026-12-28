@@ -126,6 +126,10 @@ export const state = {
 
   items: load(K.data, []),
 
+  // Runtime-only encryption key.
+  // Never persist this CryptoKey in localStorage.
+  encryptionKey: null,
+
   prefs: Object.assign({
     cat: 'Food',
     incomeCat: 'Job',

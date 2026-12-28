@@ -1,11 +1,13 @@
+
 <!doctype html>
 <html lang="en">
 <head>
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 
   <title>ExpenseTracker</title>
 
-  <meta name="description" content="A personal expense and income tracker.">
+  <meta name="description" content="A secure personal expense and income tracker.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -45,20 +47,30 @@
 
 <body>
 
-  <!-- FIRST-LAUNCH SETUP -->
+  <!-- ACCOUNT REGISTRATION -->
   <section id="setup" class="screen ps">
     <div class="logo">৳</div>
-    <h1>Welcome</h1>
+    <h1>Create your account</h1>
 
-    <p class="mut c" style="margin:0;max-width:300px">
-      Everything stays on this device. Create your profile and secure your account.
+    <p class="mut c" style="margin:0;max-width:320px">
+      Create your secure ExpenseTracker account. Verify your email to continue.
     </p>
 
-    <form id="setupForm" class="fcard" autocomplete="off">
+    <form id="setupForm" class="fcard" autocomplete="on">
+
       <input
         id="suName"
         type="text"
-        placeholder="Full name"
+        placeholder="Account name"
+        maxlength="80"
+        autocomplete="organization"
+        required
+      >
+
+      <input
+        id="suDisplayName"
+        type="text"
+        placeholder="Display name"
         maxlength="80"
         autocomplete="name"
         required
@@ -67,21 +79,38 @@
       <input
         id="suEmail"
         type="email"
-        placeholder="Email"
-        required
+        placeholder="Email address"
+        autocomplete="email"
         autocapitalize="off"
         autocorrect="off"
         spellcheck="false"
-        autocomplete="email"
+        required
       >
+
+      <input
+        id="suPassword"
+        type="password"
+        placeholder="Cloud account password"
+        autocomplete="new-password"
+        minlength="8"
+        required
+      >
+
+      <label for="suPinLength">Local security PIN length</label>
+
+      <select id="suPinLength" required>
+        <option value="4">4-digit PIN</option>
+        <option value="6">6-digit PIN</option>
+      </select>
 
       <input
         id="suPin"
         type="password"
         inputmode="numeric"
         pattern="[0-9]*"
-        maxlength="4"
-        placeholder="4-digit PIN"
+        maxlength="6"
+        placeholder="Create PIN"
+        autocomplete="new-password"
         required
       >
 
@@ -90,8 +119,9 @@
         type="password"
         inputmode="numeric"
         pattern="[0-9]*"
-        maxlength="4"
+        maxlength="6"
         placeholder="Confirm PIN"
+        autocomplete="new-password"
         required
       >
 
@@ -103,10 +133,104 @@
       <div class="msg" id="suMsg"></div>
 
       <button class="primary" type="submit" style="margin-top:0">
-        Create &amp; Continue
+        Create Account
       </button>
+
+      <p class="mut c">
+        Already have an account?
+        <button type="button" class="link" id="showSignIn">
+          Sign in
+        </button>
+      </p>
+
     </form>
   </section>
+
+
+  <!-- CLOUD SIGN IN -->
+  <section id="signIn" class="screen ps" hidden>
+    <div class="logo">৳</div>
+    <h1>Welcome back</h1>
+
+    <p class="mut c" style="margin:0;max-width:300px">
+      Sign in to your ExpenseTracker cloud account.
+    </p>
+
+    <form id="signInForm" class="fcard" autocomplete="on">
+
+      <input
+        id="siEmail"
+        type="email"
+        placeholder="Email address"
+        autocomplete="username"
+        autocapitalize="off"
+        required
+      >
+
+      <input
+        id="siPassword"
+        type="password"
+        placeholder="Password"
+        autocomplete="current-password"
+        required
+      >
+
+      <div class="msg" id="siMsg"></div>
+
+      <button class="primary" type="submit" style="margin-top:0">
+        Sign In
+      </button>
+
+      <p class="mut c">
+        New to ExpenseTracker?
+        <button type="button" class="link" id="showSignUp">
+          Create account
+        </button>
+      </p>
+
+    </form>
+  </section>
+
+
+  <!-- MANDATORY EMAIL VERIFICATION -->
+  <section id="verification" class="screen ps" hidden>
+    <div class="logo">৳</div>
+    <h1>Verify your email</h1>
+
+    <p class="mut c" style="margin:0;max-width:320px">
+      We've sent a verification link to:
+    </p>
+
+    <strong id="verificationEmail"></strong>
+
+    <p class="mut c" style="max-width:320px">
+      Open the email and follow the verification link.
+      You must verify your email before accessing your financial records.
+    </p>
+
+    <div class="fcard">
+
+      <div class="msg" id="verificationMsg"></div>
+
+      <button class="primary" id="checkVerification" type="button">
+        I've verified my email
+      </button>
+
+      <button class="secondary" id="resendVerification" type="button">
+        Resend verification email
+      </button>
+
+      <button class="link" id="changeVerificationEmail" type="button">
+        Change email address
+      </button>
+
+      <button class="link" id="verificationSignOut" type="button">
+        Sign out
+      </button>
+
+    </div>
+  </section>
+
 
   <!-- EXISTING ACCOUNT PROFILE COMPLETION -->
   <section id="profileSetup" class="screen ps" hidden>
@@ -134,6 +258,7 @@
       </button>
     </form>
   </section>
+
 
   <!-- PREMIUM LOCK SCREEN -->
   <section id="lock" class="screen ps">
@@ -196,6 +321,7 @@
     </div>
 
   </section>
+
 
   <!-- MAIN APP -->
   <section id="main" class="screen">
@@ -304,6 +430,7 @@
     </div>
   </section>
 
+
   <!-- FILE IMPORT -->
   <input
     type="file"
@@ -312,9 +439,14 @@
     hidden
   >
 
+
   <!-- GLOBAL UI -->
   <div id="sheet"></div>
   <div id="toast"></div>
+
+
+  <!-- SUPABASE SDK — LOCALLY HOSTED -->
+  <script src="./js/vendor/supabase.js"></script>
 
   <!-- APPLICATION -->
   <script type="module" src="app.js"></script>

@@ -154,14 +154,22 @@ export function openDatabase() {
     return databasePromise;
   }
 
-  if (!('indexedDB' in window)) {
+  if (
+    typeof indexedDB === 'undefined' ||
+    typeof window === 'undefined'
+  ) {
     return Promise.reject(
-      new Error('IndexedDB is not supported by this browser.')
+      new Error(
+        'IndexedDB is not supported in this environment.'
+      )
     );
   }
 
   const pendingConnection = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    const request = indexedDB.open(
+      DB_NAME,
+      DB_VERSION
+    );
 
     let upgradeError = null;
 
@@ -207,7 +215,9 @@ export function openDatabase() {
       reject(
         upgradeError ||
         request.error ||
-        new Error('Could not open the local database.')
+        new Error(
+          'Could not open the local database.'
+        )
       );
     };
 
@@ -233,7 +243,9 @@ export function openDatabase() {
 
 export function requestToPromise(request) {
   return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      resolve(request.result);
+    };
 
     request.onerror = () => {
       reject(
@@ -244,23 +256,30 @@ export function requestToPromise(request) {
   });
 }
 
+/* ---------- transaction helpers ---------- */
+
 export function transactionDone(transaction) {
   return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
+    transaction.oncomplete = () => {
+      resolve();
+    };
 
     transaction.onabort = () => {
       reject(
         transaction.error ||
-        new Error('Database transaction was aborted.')
+        new Error(
+          'Database transaction was aborted.'
+        )
       );
     };
 
-    transaction.onerror = () => {
-      reject(
-        transaction.error ||
-        new Error('Database transaction failed.')
-      );
-    };
+    /*
+     * Do not reject on transaction.onerror.
+     *
+     * A request error can be prevented by application
+     * code, allowing the transaction to continue.
+     * Completion or abortion determines the final state.
+     */
   });
 }
 
@@ -281,16 +300,19 @@ export async function getDatabaseInfo() {
 
     schema[storeName] = {
       keyPath: store.keyPath,
-      indexes: Array.from(store.indexNames, indexName => {
-        const index = store.index(indexName);
+      indexes: Array.from(
+        store.indexNames,
+        indexName => {
+          const index = store.index(indexName);
 
-        return {
-          name: index.name,
-          keyPath: index.keyPath,
-          unique: index.unique,
-          multiEntry: index.multiEntry
-        };
-      })
+          return {
+            name: index.name,
+            keyPath: index.keyPath,
+            unique: index.unique,
+            multiEntry: index.multiEntry
+          };
+        }
+      )
     };
   }
 
