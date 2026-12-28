@@ -1,11 +1,7 @@
 
 'use strict';
 
-/*
- * Keep this cache version in sync with each deploy
- * that changes application files or offline dependencies.
- */
-const CACHE_NAME = 'expensetracker-v9';
+const CACHE_NAME = 'expensetracker-v10';
 
 const LEGACY_CACHE_NAMES = [
   'expense-v7',
@@ -41,10 +37,11 @@ const APP_FILES = [
   './js/backup.js',
 
   './js/storage/database.js',
-  './js/storage/repositories.js'
+  './js/storage/repositories.js',
+  './js/storage/migration.js',
+  './js/storage/reset.js',
+  './js/storage/transaction-store.js'
 ];
-
-/* ---------- installation ---------- */
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -53,8 +50,6 @@ self.addEventListener('install', event => {
       .then(() => self.skipWaiting())
   );
 });
-
-/* ---------- activation ---------- */
 
 self.addEventListener('activate', event => {
   event.waitUntil(
@@ -73,8 +68,6 @@ self.addEventListener('activate', event => {
       .then(() => self.clients.claim())
   );
 });
-
-/* ---------- request handling ---------- */
 
 self.addEventListener('fetch', event => {
   const request = event.request;

@@ -1,4 +1,3 @@
-
 'use strict';
 
 import {
@@ -6,13 +5,10 @@ import {
   CATS,
   INCOME_CATS,
   METHODS,
-  CAT_IC,
   state,
   esc,
   today,
   money,
-  uid,
-  persist,
   savePrefs
 } from './core.js';
 
@@ -22,6 +18,14 @@ import {
   ask,
   CANCEL
 } from './ui.js';
+
+import {
+  getLocalUserId,
+  initializeTransactionStore,
+  createTransaction,
+  updateTransaction,
+  softDeleteTransaction
+} from './storage/transaction-store.js';
 
 /* ---------- connected views ---------- */
 
@@ -35,6 +39,11 @@ export function configureTransactionViews({
   renderHistory = renderHist;
   renderSettings = renderSet;
 }
+
+/* ---------- operation protection ---------- */
+
+let savingTransaction = false;
+let deletingTransaction = false;
 
 /* ---------- tab navigation ---------- */
 
@@ -105,6 +114,7 @@ export function sumHTML(full) {
           <small>Spent today</small>
           <b>${money(summary.te)}</b>
         </div>
+
         <div>
           <small>Spent this month</small>
           <b>${money(summary.me)}</b>
@@ -171,6 +181,12 @@ function getDefaultCategory(type) {
     : type === 'income'
       ? 'Job'
       : 'Food';
+}
+
+function getCategoriesForType(type) {
+  return type === 'income'
+    ? INCOME_CATS
+    : CATS;
 }
 
 /* ---------- category rendering ---------- */
@@ -279,13 +295,15 @@ export function renderForm() {
   $('#editBar').hidden = !editing;
   $('#delBtn').hidden = !editing;
 
-  $('#saveBtn').textContent = editing
-    ? 'Update'
-    : (
-        state.form.type === 'income'
-          ? 'Save Income'
-          : 'Save Expense'
-      );
+  $('#saveBtn').textContent = savingTransaction
+    ? 'Saving...'
+    : editing
+      ? 'Update'
+      : state.form.type === 'income'
+        ? 'Save Income'
+        : 'Save Expense';
+
+  $('#saveBtn').disabled = savingTransaction;
 
   renderAmt();
 }
@@ -301,6 +319,7 @@ export function resetForm() {
     : 'expense';
 
   state.form.cat = getDefaultCategory(state.form.type);
+
   state.form.method = METHODS.some(
     ([name]) => name === state.prefs.method
   )
@@ -320,6 +339,7 @@ function key(input) {
     amount = amount.slice(0, -1);
   } else if (input === '.') {
     if (amount.includes('.')) return;
+
     amount = (amount || '0') + '.';
   } else {
     if (amount === '0') {
@@ -346,7 +366,9 @@ function key(input) {
 
 /* ---------- transaction saving ---------- */
 
-export function saveTx() {
+export async function saveTx() {
+  if (savingTransaction) return;
+
   const amount = Math.round(
     parseFloat(state.form.amt) * 100
   ) / 100;
@@ -356,60 +378,88 @@ export function saveTx() {
     return;
   }
 
-  const note = $('#note').value.trim().slice(0, 60);
-  const date = $('#date').value || today();
-
   const record = {
     amount,
     type: state.form.type,
     cat: state.form.cat,
     method: state.form.method,
-    note,
-    date
+    note: $('#note').value.trim().slice(0, 60),
+    date: $('#date').value || today()
   };
 
-  const wasEdit = !!state.form.editId;
+  const transactionId = state.form.editId;
+  const wasEdit = !!transactionId;
 
-  if (wasEdit) {
-    const existing = state.items.find(
-      item => item.id === state.form.editId
+  savingTransaction = true;
+
+  const saveButton = $('#saveBtn');
+  saveButton.disabled = true;
+  saveButton.textContent = 'Saving...';
+
+  try {
+    const userId = await getLocalUserId();
+
+    if (wasEdit) {
+      await updateTransaction(
+        userId,
+        transactionId,
+        record
+      );
+
+      /*
+       * Reload the cache after a successful update.
+       * The database remains the source of truth.
+       */
+
+      const storage = await initializeTransactionStore();
+
+      state.items = storage.transactions;
+    } else {
+      const created = await createTransaction(
+        userId,
+        record
+      );
+
+      state.items.push(created);
+    }
+
+    /* Remember the last selection for each transaction type. */
+
+    if (record.type === 'income') {
+      state.prefs.incomeCat = record.cat;
+    } else {
+      state.prefs.cat = record.cat;
+    }
+
+    state.prefs.method = record.method;
+    state.prefs.type = record.type;
+
+    savePrefs();
+
+    toast(
+      `${wasEdit ? 'Updated' : 'Saved'} ${money(amount)} · ${record.cat}`
     );
 
-    if (existing) {
-      Object.assign(existing, record);
+    resetForm();
+
+    if (wasEdit) {
+      showTab('hist');
+    } else {
+      renderForm();
     }
-  } else {
-    state.items.push({
-      id: uid(),
-      ts: Date.now(),
-      ...record
-    });
-  }
 
-  if (!persist()) return;
+  } catch (error) {
+    console.error('Transaction save failed:', error);
 
-  /* Remember the last selection for each transaction type. */
+    toast(
+      'Could not save transaction. Please try again.'
+    );
 
-  if (state.form.type === 'income') {
-    state.prefs.incomeCat = state.form.cat;
-  } else {
-    state.prefs.cat = state.form.cat;
-  }
+  } finally {
+    savingTransaction = false;
 
-  state.prefs.method = state.form.method;
-  state.prefs.type = state.form.type;
+    saveButton.disabled = false;
 
-  savePrefs();
-
-  toast(
-    `${wasEdit ? 'Updated' : 'Saved'} ${money(amount)} · ${state.form.cat}`
-  );
-
-  resetForm();
-
-  if (wasEdit) {
-    showTab('hist');
-  } else {
     renderForm();
   }
 }
@@ -449,18 +499,18 @@ export function startEdit(id) {
   showTab('add');
 }
 
-function getCategoriesForType(type) {
-  return type === 'income'
-    ? INCOME_CATS
-    : CATS;
-}
-
 /* ---------- transaction deletion ---------- */
 
 async function deleteTransaction() {
+  if (deletingTransaction || savingTransaction) return;
+
+  const transactionId = state.form.editId;
+
+  if (!transactionId) return;
+
   const result = await ask(
     'Delete this transaction?',
-    'This cannot be undone.',
+    'It will be removed from your history.',
     [
       {
         label: 'Delete',
@@ -473,17 +523,45 @@ async function deleteTransaction() {
 
   if (!result) return;
 
-  state.items = state.items.filter(
-    item => item.id !== state.form.editId
-  );
+  deletingTransaction = true;
 
-  if (!persist()) return;
+  const deleteButton = $('#delBtn');
+  deleteButton.disabled = true;
 
-  toast('Deleted');
+  try {
+    const userId = await getLocalUserId();
 
-  resetForm();
+    await softDeleteTransaction(
+      userId,
+      transactionId
+    );
 
-  showTab('hist');
+    /*
+     * The record is soft-deleted in IndexedDB.
+     * It is removed from the visible transaction cache.
+     */
+
+    state.items = state.items.filter(
+      item => item.id !== transactionId
+    );
+
+    toast('Deleted');
+
+    resetForm();
+
+    showTab('hist');
+
+  } catch (error) {
+    console.error('Transaction deletion failed:', error);
+
+    toast(
+      'Could not delete transaction. Please try again.'
+    );
+
+  } finally {
+    deletingTransaction = false;
+    deleteButton.disabled = false;
+  }
 }
 
 /* ---------- event listeners ---------- */

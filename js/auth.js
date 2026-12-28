@@ -26,6 +26,10 @@ import {
   CANCEL
 } from './ui.js';
 
+import {
+  resetApplicationData
+} from './storage/reset.js';
+
 /* ---------- integration callbacks ---------- */
 
 let resetMainForm = () => {};
@@ -213,14 +217,18 @@ function buildPad(element, keys) {
   }).join('');
 }
 
-/* ---------- reset ---------- */
+/* ---------- complete application reset ---------- */
 
-function wipe() {
-  Object.values(K).forEach(key => {
-    localStorage.removeItem(key);
-  });
+async function wipe() {
+  try {
+    await resetApplicationData();
+  } catch (error) {
+    console.error('Forgot PIN reset failed:', error);
 
-  location.reload();
+    toast(
+      error.message || 'Could not reset application data'
+    );
+  }
 }
 
 /* ---------- account setup ---------- */
@@ -403,7 +411,7 @@ export function setupAuth() {
   $('#forgot').addEventListener('click', async () => {
     const result = await ask(
       'Reset the app?',
-      'The PIN cannot be recovered. Resetting erases ALL data on this device. If you have a backup file you can import it afterwards.',
+      'This permanently deletes all local transactions, deleted records, account credentials, preferences, encryption keys, recovery material and synchronization metadata. Only an exported backup can restore your transaction history. This cannot be undone.',
       [
         {
           label: 'Erase everything & reset',
@@ -414,7 +422,9 @@ export function setupAuth() {
       ]
     );
 
-    if (result) wipe();
+    if (result === 1) {
+      await wipe();
+    }
   });
 }
 

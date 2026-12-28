@@ -1,3 +1,4 @@
+
 'use strict';
 
 /* ---------- shared application state ---------- */
@@ -5,6 +6,16 @@
 import {
   state
 } from './js/core.js';
+
+/* ---------- storage ---------- */
+
+import {
+  migrateLegacyTransactions
+} from './js/storage/migration.js';
+
+import {
+  initializeTransactionStore
+} from './js/storage/transaction-store.js';
 
 /* ---------- UI ---------- */
 
@@ -67,11 +78,6 @@ import {
 /* ---------- PWA setup ---------- */
 
 function setupPWA() {
-  /*
-   * The manifest, favicon and Apple touch icon are now static files
-   * referenced by index.html. Only register the service worker here.
-   */
-
   if (
     'serviceWorker' in navigator
     && /^https?:$/.test(location.protocol)
@@ -79,7 +85,10 @@ function setupPWA() {
     navigator.serviceWorker
       .register('./sw.js', { scope: './' })
       .catch(error => {
-        console.warn('Service worker registration failed:', error);
+        console.warn(
+          'Service worker registration failed:',
+          error
+        );
       });
   }
 }
@@ -87,34 +96,20 @@ function setupPWA() {
 /* ---------- module connections ---------- */
 
 function configureModules() {
-  /* Restore saved form preferences */
-
-  state.form.type = state.prefs.type;
-  state.form.cat = state.prefs.cat;
-  state.form.method = state.prefs.method;
-
-  /* Authentication needs transaction form controls */
-
   configureAuth({
     resetForm,
     showTab
   });
-
-  /* Transactions need history and settings renderers */
 
   configureTransactionViews({
     renderHist,
     renderSet
   });
 
-  /* History needs transaction summaries and editing */
-
   configureHistory({
     sumHTML,
     startEdit
   });
-
-  /* Settings need backup and account actions */
 
   configureSettings({
     onExportJSON: exportJSON,
@@ -137,6 +132,28 @@ document.addEventListener('expense-data-changed', () => {
 async function boot() {
   try {
     setupPWA();
+
+    /*
+     * Prepare local storage before initializing the UI.
+     * The migration leaves legacy localStorage data intact.
+     */
+
+    await migrateLegacyTransactions();
+
+    const storage = await initializeTransactionStore();
+
+    /*
+     * IndexedDB is now the source of truth.
+     * state.items remains the in-memory UI cache.
+     */
+
+    state.items = storage.transactions;
+
+    console.info('ExpenseTracker storage initialized:', {
+      userId: storage.userId,
+      transactions: storage.transactions.length,
+      totalRecords: storage.totalRecords
+    });
 
     configureModules();
 
@@ -167,9 +184,14 @@ async function boot() {
     initializeAccount();
 
   } catch (error) {
-    console.error('ExpenseTracker startup failed:', error);
+    console.error(
+      'ExpenseTracker startup failed:',
+      error
+    );
 
-    toast('Could not start the app. Check the browser console.');
+    toast(
+      'Could not initialize local storage. Your existing data has not been deleted.'
+    );
 
     show('setup');
   }

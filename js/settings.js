@@ -3,7 +3,6 @@
 
 import {
   $,
-  K,
   state,
   esc,
   savePrefs,
@@ -247,7 +246,7 @@ export function renderSet() {
     <div class="foot">
       ${
         state.bioAvail
-          ? 'Use your device biometric authenticator to unlock Expense Tracker.'
+          ? 'Use your device biometric authenticator to unlock ExpenseTracker.'
           : 'Biometric authentication is not available on this device.'
       }
     </div>
@@ -296,8 +295,10 @@ export function renderSet() {
     </div>
 
     <div class="foot">
-      This permanently removes your transactions, account, and preferences
-      from this device. Export a backup first if you need one.
+      Permanently deletes all local transactions, including deleted records,
+      account credentials, preferences, encryption keys, recovery material,
+      and synchronization metadata. Your exported backup is the only way
+      to restore your transaction history. This action cannot be undone.
     </div>
   `;
 }
@@ -491,8 +492,8 @@ export function setupSettings() {
 
       case 'wipeData': {
         const result = await ask(
-          'Delete all app data?',
-          'This permanently removes your transactions, account, and preferences from this device. Export a backup first if you need one.',
+          'Permanently delete all app data?',
+          'This removes every local transaction, account credential, preference, encryption key, recovery item and synchronization record. Your exported backup is the only way to restore your transaction history. This cannot be undone.',
           [
             CANCEL,
             {
