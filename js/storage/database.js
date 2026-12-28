@@ -160,7 +160,7 @@ export function openDatabase() {
     );
   }
 
-  databasePromise = new Promise((resolve, reject) => {
+  const pendingConnection = new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
 
     let upgradeError = null;
@@ -188,19 +188,22 @@ export function openDatabase() {
 
       db.onversionchange = () => {
         db.close();
-        databasePromise = null;
+
+        if (databasePromise === pendingConnection) {
+          databasePromise = null;
+        }
       };
 
       db.onclose = () => {
-        databasePromise = null;
+        if (databasePromise === pendingConnection) {
+          databasePromise = null;
+        }
       };
 
       resolve(db);
     };
 
     request.onerror = () => {
-      databasePromise = null;
-
       reject(
         upgradeError ||
         request.error ||
@@ -215,7 +218,15 @@ export function openDatabase() {
     };
   });
 
-  return databasePromise;
+  databasePromise = pendingConnection;
+
+  pendingConnection.catch(() => {
+    if (databasePromise === pendingConnection) {
+      databasePromise = null;
+    }
+  });
+
+  return pendingConnection;
 }
 
 /* ---------- request helpers ---------- */
@@ -258,39 +269,35 @@ export function transactionDone(transaction) {
 export async function getDatabaseInfo() {
   const db = await openDatabase();
 
-  try {
-    const schema = {};
+  const schema = {};
 
-    for (const storeName of db.objectStoreNames) {
-      const transaction = db.transaction(
-        storeName,
-        'readonly'
-      );
+  for (const storeName of db.objectStoreNames) {
+    const transaction = db.transaction(
+      storeName,
+      'readonly'
+    );
 
-      const store = transaction.objectStore(storeName);
+    const store = transaction.objectStore(storeName);
 
-      schema[storeName] = {
-        keyPath: store.keyPath,
-        indexes: Array.from(store.indexNames, indexName => {
-          const index = store.index(indexName);
+    schema[storeName] = {
+      keyPath: store.keyPath,
+      indexes: Array.from(store.indexNames, indexName => {
+        const index = store.index(indexName);
 
-          return {
-            name: index.name,
-            keyPath: index.keyPath,
-            unique: index.unique,
-            multiEntry: index.multiEntry
-          };
-        })
-      };
-    }
-
-    return {
-      name: db.name,
-      version: db.version,
-      stores: Array.from(db.objectStoreNames),
-      schema
+        return {
+          name: index.name,
+          keyPath: index.keyPath,
+          unique: index.unique,
+          multiEntry: index.multiEntry
+        };
+      })
     };
-  } finally {
-    db.close();
   }
+
+  return {
+    name: db.name,
+    version: db.version,
+    stores: Array.from(db.objectStoreNames),
+    schema
+  };
 }
