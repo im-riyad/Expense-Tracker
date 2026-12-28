@@ -761,21 +761,6 @@ export function setupAuth() {
 
     message.textContent = '';
 
-    try {
-      if (await hasExistingLocalData()) {
-        message.textContent =
-          'This device already contains a local account or financial history. New registration cannot replace it. Your existing data has been preserved.';
-
-        return;
-      }
-
-    } catch (error) {
-      message.textContent =
-        error.message || 'Could not verify existing local data.';
-
-      return;
-    }
-
     if (!validName(accountName)) {
       message.textContent = 'Enter a valid account name.';
       $('#suName').focus();
@@ -844,10 +829,6 @@ export function setupAuth() {
     submitButton.disabled = true;
 
     try {
-      /*
-       * Capture the local identity before creating
-       * the key and pending registration.
-       */
       const localUserId = await getLocalUserId();
 
       if (
@@ -859,40 +840,148 @@ export function setupAuth() {
         );
       }
 
-      const localCredentials =
-        await prepareLocalCredentials({
-          accountName,
-          displayName,
-          email,
-          pin: pin1,
-          pinLength
-        });
+      const pending = readPendingSetup();
 
       /*
-       * Bind pending registration to this local identity.
+       * A retry must reuse the original local credentials.
+       * Never replace the pending PIN verifier while the
+       * existing DEK is still wrapped by the original PIN.
        */
-      localCredentials.localUserId = localUserId;
+      if (pending) {
+        if (
+          pending.localUserId !== localUserId
+          || String(pending.email || '').toLowerCase() !== email
+          || (pending.accountName || pending.name) !== accountName
+          || pending.displayName !== displayName
+          || Number(pending.pinLength) !== pinLength
+        ) {
+          throw new Error(
+            'A registration is already pending on this device. Use the same account name, display name, email, and PIN that you originally entered. Your existing key and data have been preserved.'
+          );
+        }
+
+        const submittedPinHash = await hashPin(
+          pin1,
+          pending.salt
+        );
+
+        if (submittedPinHash !== pending.hash) {
+          throw new Error(
+            'This PIN does not match the pending registration. Use the original PIN so the existing encryption key remains accessible.'
+          );
+        }
+
+        if (await hasExistingLocalData()) {
+          throw new Error(
+            'Existing financial data was detected. Pending registration cannot replace it. Your data has been preserved.'
+          );
+        }
+
+        if (await hasLocalDataKey()) {
+          try {
+            await unlockDataKey(pin1);
+          } finally {
+            clearActiveDataKey();
+          }
+        } else {
+          /*
+           * The previous attempt may have saved pending
+           * credentials but stopped before creating the DEK.
+           * Recreate it only when no financial data exists.
+           */
+          await initializeDataKey(pin1);
+          clearActiveDataKey();
+        }
+
+        try {
+          await resendVerification(email);
+
+          showVerification(email);
+
+          setMessage(
+            '#verificationMsg',
+            'Registration is still pending. A new verification email has been requested. Use your original cloud password after verifying.'
+          );
+
+          return;
+
+        } catch (resendError) {
+          const resendMessage = String(
+            resendError?.message || ''
+          );
+
+          if (/user not found|not found/i.test(resendMessage)) {
+            /*
+             * The first signup may have failed before Supabase
+             * created the cloud identity. Retry signup without
+             * changing any locally persisted credentials.
+             */
+            await signUp({ email, password });
+
+            showVerification(email);
+
+            setMessage(
+              '#verificationMsg',
+              'Your cloud registration has been submitted. Verify your email before continuing.'
+            );
+
+            return;
+          }
+
+          if (/already confirmed|already verified/i.test(resendMessage)) {
+            const result = await signIn({ email, password });
+            const user = result.user;
+
+            if (!user || !isEmailVerified(user)) {
+              throw new Error(
+                'This email appears to be verified, but the cloud account could not be confirmed. Check your cloud password and try again.'
+              );
+            }
+
+            await completePendingSetup(user);
+            showLock();
+            return;
+          }
+
+          throw resendError;
+        }
+      }
 
       /*
-       * Never silently replace an existing encryption key.
+       * First attempt: refuse to adopt an existing key.
+       * Save the pending credentials before key creation so
+       * an interrupted setup can be resumed with the same PIN.
        */
-      const existingKey = await hasLocalDataKey();
+      if (await hasExistingLocalData()) {
+        throw new Error(
+          'This device already contains a local account or financial history. New registration cannot replace it. Your existing data has been preserved.'
+        );
+      }
 
-      if (existingKey && !readPendingSetup()) {
+      if (await hasLocalDataKey()) {
         throw new Error(
           'An existing encryption key was detected on this device. Registration cannot overwrite it.'
         );
       }
 
-      if (!existingKey) {
-        await initializeDataKey(pin1);
-      }
+      const localCredentials = await prepareLocalCredentials({
+        accountName,
+        displayName,
+        email,
+        pin: pin1,
+        pinLength
+      });
+
+      localCredentials.localUserId = localUserId;
 
       if (!savePendingSetup(localCredentials)) {
         throw new Error(
           'Could not save registration progress on this device.'
         );
       }
+
+      await initializeDataKey(pin1);
+      clearActiveDataKey();
 
       await signUp({ email, password });
 
@@ -904,6 +993,9 @@ export function setupAuth() {
       );
 
     } catch (error) {
+      clearActiveDataKey();
+      state.encryptionKey = null;
+
       message.textContent =
         error.message || 'Could not create your account.';
 
