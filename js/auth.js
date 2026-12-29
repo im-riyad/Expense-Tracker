@@ -56,6 +56,7 @@ import {
   isEmailVerified,
   resendVerification,
   uploadRecoveryEnvelope,
+  hasRecoveryEnvelope,
   signOut as cloudSignOut
 } from './cloud-auth.js';
 
@@ -484,6 +485,23 @@ async function tryPin() {
     savePrefs();
 
     /*
+     * Existing verified accounts can create their first
+     * cloud recovery envelope after a successful local PIN
+     * unlock. This never changes the local DEK or transactions.
+     */
+    if (state.auth?.cloudUserId) {
+      try {
+        await ensureRecoveryEnvelopeForCurrentAccount(submittedPin);
+      } catch (recoveryError) {
+        setMessage(
+          '#lkMsg',
+          'Your local data is safe, but cloud recovery setup could not be completed: '
+            + (recoveryError?.message || 'Please try again later.')
+        );
+      }
+    }
+
+    /*
      * This loads encrypted transactions and migrates
      * any remaining plaintext records.
      */
@@ -636,6 +654,40 @@ async function completePendingSetup(user) {
   }
 
   clearPendingSetup();
+
+  return true;
+}
+
+
+async function ensureRecoveryEnvelopeForCurrentAccount(pin) {
+  const expectedUserId = state.auth?.cloudUserId;
+
+  if (!expectedUserId) return false;
+
+  const user = await getCurrentUser();
+
+  if (
+    !user
+    || !isEmailVerified(user)
+    || user.id !== expectedUserId
+  ) {
+    throw new Error('A matching verified cloud session is required to set up recovery.');
+  }
+
+  if (await hasRecoveryEnvelope(user.id)) {
+    return true;
+  }
+
+  const envelope = await createRecoveryEnvelope(
+    pin,
+    RECOVERY_PUBLIC_KEY,
+    RECOVERY_KEY_ID
+  );
+
+  await uploadRecoveryEnvelope({
+    userId: user.id,
+    envelope
+  });
 
   return true;
 }
