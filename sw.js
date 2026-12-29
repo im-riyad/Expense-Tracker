@@ -1,7 +1,7 @@
 ```javascript
 'use strict';
 
-const CACHE_NAME = 'expensetracker-v11';
+const CACHE_NAME = 'expensetracker-v12';
 
 const LEGACY_CACHE_NAMES = [
   'expense-v7',
@@ -31,6 +31,8 @@ const APP_FILES = [
   './js/crypto.js',
   './js/ui.js',
   './js/auth.js',
+  './js/cloud-auth.js',
+  './js/key-manager.js',
   './js/transactions.js',
   './js/history.js',
   './js/settings.js',
