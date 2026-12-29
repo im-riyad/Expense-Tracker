@@ -21,7 +21,8 @@ import {
   clearActiveDataKey,
   changeDataKeyPin,
   hasLocalDataKey,
-  createRecoveryEnvelope
+  createRecoveryEnvelope,
+  restoreDataKeyFromRecovery
 } from './key-manager.js';
 
 import {
@@ -59,6 +60,9 @@ import {
   resendVerification,
   uploadRecoveryEnvelope,
   hasRecoveryEnvelope,
+  requestRecoveryChallenge,
+  sendRecoveryEmailLink,
+  redeemRecoveryChallenge,
   signOut as cloudSignOut
 } from './cloud-auth.js';
 
@@ -1360,11 +1364,23 @@ export function setupAuth() {
       }
 
       if (!state.auth?.hash) {
+        /*
+         * A fresh browser has no local PIN envelope. Require a
+         * fresh email magic-link confirmation before restoring
+         * the original account DEK on this device.
+         */
+        const challenge = await requestRecoveryChallenge();
+
+        if (!challenge?.challenge) {
+          throw new Error('Could not create a recovery authorization. Your cloud records remain unchanged.');
+        }
+
         await cloudSignOut();
+        await sendRecoveryEmailLink(email, challenge.challenge);
 
         setMessage(
           '#siMsg',
-          'Cloud sign-in succeeded, but this device needs encryption-key recovery before financial data can be restored. Recovery is not implemented yet.'
+          'This device needs encryption recovery. We sent a fresh sign-in and recovery link to your verified email. Open it on this same device to continue. Your existing devices and cloud records are unchanged.'
         );
 
         return;
@@ -1434,6 +1450,7 @@ export function setupAuth() {
       button.disabled = false;
     }
   });
+
 
   /* ---------- verification actions ---------- */
 
@@ -1660,6 +1677,31 @@ export function setupAutoLock() {
 /* ---------- account initialization ---------- */
 
 export async function initializeAccount() {
+  const recoveryChallenge = new URL(window.location.href)
+    .searchParams.get('recovery_challenge');
+
+  if (recoveryChallenge) {
+    try {
+      const session = await getSession();
+      const user = session?.user ? await getCurrentUser() : null;
+
+      if (!user || !isEmailVerified(user)) {
+        show('signIn');
+        setMessage('#siMsg', 'The recovery email link is not verified or has expired. Sign in again to request a fresh link.');
+        return;
+      }
+
+      $('#recoveryEmail').textContent = user.email || '';
+      show('recovery');
+      setMessage('#recoveryMsg', 'Email ownership verified. Create this device’s local profile and PIN to restore your encrypted history.');
+      return;
+    } catch (error) {
+      show('signIn');
+      setMessage('#siMsg', error.message || 'Could not validate the recovery email link.');
+      return;
+    }
+  }
+
   if (localStorage.getItem('xt_force_registration') === '1') {
     localStorage.removeItem('xt_force_registration');
     show('setup');
