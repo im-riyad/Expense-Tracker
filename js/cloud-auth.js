@@ -295,6 +295,90 @@ export async function resendVerification(email) {
   );
 }
 
+/* ---------- cloud account profile ---------- */
+
+export async function getAccountProfile(userId) {
+  requireValue(userId, 'Cloud account identity is required.');
+
+  const client = getSupabaseClient();
+  const userData = unwrap(await client.auth.getUser());
+
+  if (!userData.user || userData.user.id !== userId) {
+    throw new Error('The active cloud account does not match this profile.');
+  }
+
+  const row = unwrap(await client
+    .from('account_profiles')
+    .select('account_name')
+    .eq('user_id', userId)
+    .maybeSingle());
+
+  return row ? { accountName: row.account_name } : null;
+}
+
+export async function ensureAccountProfile(userId, accountName) {
+  requireValue(userId, 'Cloud account identity is required.');
+
+  const client = getSupabaseClient();
+  const userData = unwrap(await client.auth.getUser());
+
+  if (!userData.user || userData.user.id !== userId) {
+    throw new Error('The active cloud account does not match this profile.');
+  }
+
+  const existing = await getAccountProfile(userId);
+  if (existing) return existing;
+
+  const normalizedName = String(accountName || '').trim();
+  if (!normalizedName || normalizedName.length > 80) {
+    throw new Error('A valid account name is required to initialize the cloud profile.');
+  }
+
+  const inserted = await client
+    .from('account_profiles')
+    .insert({
+      user_id: userId,
+      account_name: normalizedName
+    });
+
+  if (!inserted.error) {
+    return { accountName: normalizedName };
+  }
+
+  // If another device created the row at the same time, use that row.
+  if (inserted.error.code === '23505') {
+    const racedProfile = await getAccountProfile(userId);
+    if (racedProfile) return racedProfile;
+  }
+
+  throw new Error(inserted.error.message);
+}
+
+export async function updateAccountName(userId, accountName) {
+  requireValue(userId, 'Cloud account identity is required.');
+
+  const normalizedName = String(accountName || '').trim();
+  if (!normalizedName || normalizedName.length > 80) {
+    throw new Error('Account name must contain between 1 and 80 characters.');
+  }
+
+  const client = getSupabaseClient();
+  const userData = unwrap(await client.auth.getUser());
+
+  if (!userData.user || userData.user.id !== userId) {
+    throw new Error('The active cloud account does not match this profile.');
+  }
+
+  const row = unwrap(await client
+    .from('account_profiles')
+    .update({ account_name: normalizedName })
+    .eq('user_id', userId)
+    .select('account_name')
+    .single());
+
+  return { accountName: row.account_name };
+}
+
 /* ---------- account management ---------- */
 
 export async function changeCloudEmail(email) {
