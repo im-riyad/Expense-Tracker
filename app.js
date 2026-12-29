@@ -15,6 +15,8 @@ import {
 
 import { initializeTransactionStore } from './js/storage/transaction-store.js';
 
+import { bioSupported } from './js/crypto.js';
+
 /* ---------- UI ---------- */
 
 import {
@@ -181,6 +183,10 @@ async function boot() {
     console.info(
       'ExpenseTracker local storage migration completed.'
     );
+
+    /* ---------- detect device biometric capability ---------- */
+
+    state.bioAvail = await bioSupported();
 
     /* ---------- configure application modules ---------- */
 
