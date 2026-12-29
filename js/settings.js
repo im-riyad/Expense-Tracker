@@ -350,6 +350,8 @@ export function renderSet() {
       to restore your transaction history. This action cannot be undone.
     </div>
   `;
+
+  void refreshCloudAccountProfile();
 }
 
 /* ---------- synchronized account profile ---------- */
