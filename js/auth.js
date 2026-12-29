@@ -919,6 +919,9 @@ export function setupAuth() {
 
   authSubscription = onAuthStateChange(event => {
     if (event === 'PASSWORD_RECOVERY') {
+      // Treat the Supabase-issued recovery event as authoritative even if
+      // the redirect query parameter was removed during PKCE processing.
+      pendingPasswordRecovery = true;
       passwordRecoveryAuthorized = true;
       resolvePasswordRecoveryEvent?.(true);
       resolvePasswordRecoveryEvent = null;
@@ -1925,7 +1928,9 @@ export function setupAutoLock() {
 /* ---------- account initialization ---------- */
 
 export async function initializeAccount() {
-  if (pendingPasswordRecovery) {
+  // Never enter normal sign-in/device-recovery initialization during a
+  // Supabase-issued password recovery session.
+  if (pendingPasswordRecovery || passwordRecoveryAuthorized) {
     try {
       const session = await getSession();
       const user = session?.user ? await getCurrentUser() : null;
