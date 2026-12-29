@@ -58,6 +58,7 @@ function splitTransaction(record) {
   const {
     id,
     userId,
+    cryptoUserId,
     ts,
     createdAt,
     updatedAt,
@@ -73,6 +74,7 @@ function splitTransaction(record) {
     metadata: {
       id,
       userId,
+      cryptoUserId: cryptoUserId ?? null,
       ts,
       createdAt,
       updatedAt,
@@ -99,7 +101,7 @@ async function encryptTransaction(record, key) {
     financialData,
     key,
     transactionAAD(
-      metadata.userId,
+      metadata.cryptoUserId || metadata.userId,
       metadata.id
     )
   );
@@ -130,7 +132,7 @@ async function decryptTransaction(record, key) {
     key,
     true,
     transactionAAD(
-      record.userId,
+      record.cryptoUserId || record.userId,
       record.id
     )
   );
@@ -138,6 +140,7 @@ async function decryptTransaction(record, key) {
   return {
     id: record.id,
     userId: record.userId,
+    cryptoUserId: record.cryptoUserId ?? null,
     ts: record.ts,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -303,50 +306,47 @@ async function commitEncryptedRecords(
 
 /* ---------- atomic encryption migration ---------- */
 
-async function migratePlaintextRecords(
-  userId,
-  records,
-  key
-) {
+async function migrateTransactionIdentity(userId, cloudUserId, records, key) {
+  if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
+    throw new Error('A verified cloud account identity is required before opening financial records.');
+  }
+
   const preparedRecords = [];
 
   for (const record of records) {
     if (record.userId !== userId) {
-      throw new Error(
-        'A transaction belongs to a different local account.'
-      );
+      throw new Error('A transaction belongs to a different local account.');
     }
 
     if (record.encrypted === true) {
-      // Never silently accept invalid existing ciphertext.
-      await decryptTransaction(record, key);
+      const decrypted = await decryptTransaction(record, key);
+
+      if (record.cryptoUserId && record.cryptoUserId !== cloudUserId) {
+        throw new Error('A transaction is bound to a different cloud account. No local records were changed.');
+      }
+
+      if (record.cryptoUserId === cloudUserId) continue;
+
+      preparedRecords.push(await encryptTransaction({
+        ...decrypted,
+        cryptoUserId: cloudUserId
+      }, key));
       continue;
     }
 
-    if (
-      record.encrypted !== undefined &&
-      record.encrypted !== false
-    ) {
-      throw new Error(
-        'A transaction has an unknown encryption state.'
-      );
+    if (record.encrypted !== undefined && record.encrypted !== false) {
+      throw new Error('A transaction has an unknown encryption state.');
     }
 
-    preparedRecords.push(
-      await encryptTransaction(record, key)
-    );
+    preparedRecords.push(await encryptTransaction({
+      ...record,
+      cryptoUserId: cloudUserId
+    }, key));
   }
 
-  if (preparedRecords.length === 0) {
-    return 0;
-  }
+  if (preparedRecords.length === 0) return 0;
 
-  await commitEncryptedRecords(
-    userId,
-    records,
-    preparedRecords
-  );
-
+  await commitEncryptedRecords(userId, records, preparedRecords);
   return preparedRecords.length;
 }
 
@@ -357,7 +357,11 @@ async function migratePlaintextRecords(
  * key has been successfully unlocked.
  */
 
-export async function initializeTransactionStore() {
+export async function initializeTransactionStore(cloudUserId) {
+  if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
+    throw new Error('A verified cloud account identity is required.');
+  }
+
   const userId = await getLocalUserId();
   const key = getActiveDataKey();
 
@@ -381,8 +385,9 @@ export async function initializeTransactionStore() {
     userId
   );
 
-  const migratedCount = await migratePlaintextRecords(
+  const migratedCount = await migrateTransactionIdentity(
     userId,
+    cloudUserId,
     records,
     key
   );
@@ -425,7 +430,7 @@ export async function initializeTransactionStore() {
 
 /* ---------- create ---------- */
 
-export async function createTransaction(userId, data) {
+export async function createTransaction(userId, cloudUserId, data) {
   const currentUserId = await getLocalUserId();
 
   if (!userId || userId !== currentUserId) {
@@ -438,10 +443,15 @@ export async function createTransaction(userId, data) {
   const valid = validateTransaction(data);
   const now = Date.now();
 
+  if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
+    throw new Error('A verified cloud account identity is required.');
+  }
+
   const record = {
     ...valid,
     id: crypto.randomUUID(),
     userId: currentUserId,
+    cryptoUserId: cloudUserId,
     ts: now,
     createdAt: now,
     updatedAt: now,
@@ -466,6 +476,7 @@ export async function createTransaction(userId, data) {
 
 export async function updateTransaction(
   userId,
+  cloudUserId,
   transactionId,
   data
 ) {
@@ -475,6 +486,10 @@ export async function updateTransaction(
     throw new Error(
       'Invalid local account identity.'
     );
+  }
+
+  if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
+    throw new Error('A verified cloud account identity is required.');
   }
 
   const key = getActiveDataKey();
@@ -491,6 +506,10 @@ export async function updateTransaction(
     throw new Error(
       'Transaction not found.'
     );
+  }
+
+  if (existing.cryptoUserId !== cloudUserId) {
+    throw new Error('Transaction encryption identity does not match the signed-in cloud account.');
   }
 
   if (existing.deletedAt != null) {
@@ -511,6 +530,7 @@ export async function updateTransaction(
     ...valid,
     id: decrypted.id,
     userId: currentUserId,
+    cryptoUserId: cloudUserId,
     createdAt: decrypted.createdAt,
     updatedAt: now,
     revision: (decrypted.revision || 0) + 1
@@ -533,6 +553,7 @@ export async function updateTransaction(
 
 export async function softDeleteTransaction(
   userId,
+  cloudUserId,
   transactionId
 ) {
   const currentUserId = await getLocalUserId();
@@ -541,6 +562,10 @@ export async function softDeleteTransaction(
     throw new Error(
       'Invalid local account identity.'
     );
+  }
+
+  if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
+    throw new Error('A verified cloud account identity is required.');
   }
 
   const key = getActiveDataKey();
@@ -557,6 +582,10 @@ export async function softDeleteTransaction(
     throw new Error(
       'Transaction not found.'
     );
+  }
+
+  if (existing.cryptoUserId !== cloudUserId) {
+    throw new Error('Transaction encryption identity does not match the signed-in cloud account.');
   }
 
   const decrypted = existing.encrypted === true
