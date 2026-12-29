@@ -40,6 +40,8 @@ import {
   initializeTransactionStore
 } from './storage/transaction-store.js';
 
+import { syncTransactions } from './storage/cloud-sync.js';
+
 import {
   toast,
   wiggle,
@@ -412,6 +414,39 @@ export async function unlock() {
 
   resetMainForm();
   navigateToAdd();
+
+  /*
+   * Cloud synchronization runs in the background.
+   * Local transactions remain available if the network
+   * or cloud service is unavailable.
+   */
+  const cloudUserId = state.auth?.cloudUserId;
+
+  if (cloudUserId) {
+    void syncTransactions(cloudUserId)
+      .then(async () => {
+        if (
+          !state.unlocked ||
+          state.auth?.cloudUserId !== cloudUserId
+        ) return;
+
+        const refreshed = await initializeTransactionStore(cloudUserId);
+        state.items = refreshed.transactions;
+
+        document.dispatchEvent(
+          new CustomEvent('expense-data-changed')
+        );
+      })
+      .catch(error => {
+        console.warn('ExpenseTracker cloud sync deferred:', error);
+        if (
+          state.unlocked &&
+          state.auth?.cloudUserId === cloudUserId
+        ) {
+          toast('Saved on this device. Cloud sync will retry when connected.');
+        }
+      });
+  }
 }
 
 export function lockApp() {
