@@ -25,6 +25,9 @@ import {
   bioRegister
 } from './crypto.js';
 
+import { signOut as cloudSignOut } from './cloud-auth.js';
+import { clearActiveDataKey } from './key-manager.js';
+
 /* ---------- connected backup functions ---------- */
 
 let exportJSON = () => {};
@@ -152,6 +155,22 @@ export function renderSet() {
           `
       }
 
+    </div>
+
+    <!-- Account -->
+    <div class="gt">Account</div>
+
+    <div class="group">
+      <div class="row">
+        <button class="lnk" id="signOut">
+          Log out
+        </button>
+      </div>
+    </div>
+
+    <div class="foot">
+      Log out of your cloud account on this device. Your encrypted
+      local transactions, account profile, and PIN remain saved.
     </div>
 
     <!-- Appearance -->
@@ -468,6 +487,38 @@ export function setupSettings() {
         profileEditing = false;
         renderSet();
         toast('Profile updated');
+
+        break;
+      }
+
+      case 'signOut': {
+        const result = await ask(
+          'Log out of ExpenseTracker?',
+          'You will return to the sign-in screen. Your encrypted local transactions, account profile, PIN, and recovery material will remain on this device. Logging out does not delete your data.',
+          [
+            CANCEL,
+            {
+              label: 'Log out',
+              v: true
+            }
+          ]
+        );
+
+        if (result !== true) break;
+
+        try {
+          await cloudSignOut();
+
+          state.unlocked = false;
+          state.encryptionKey = null;
+          state.items = [];
+          clearActiveDataKey();
+
+          show('signIn');
+          toast('You have been logged out. Your local data is preserved.');
+        } catch (error) {
+          toast(error.message || 'Could not log out. Your account remains unchanged.');
+        }
 
         break;
       }
