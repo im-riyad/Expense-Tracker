@@ -119,9 +119,31 @@ export async function uploadRecoveryEnvelope({ userId, envelope }) {
 
 export async function requestRecoveryChallenge() {
   const client = getSupabaseClient();
-  return unwrap(await client.functions.invoke('encryption-recovery', {
+  const result = await client.functions.invoke('encryption-recovery', {
     body: { action: 'request' }
-  }));
+  });
+
+  if (result.error) {
+    let message = result.error.message || 'Could not start encryption recovery.';
+
+    // Supabase wraps non-2xx Edge Function responses in an error object.
+    // Read the safe JSON error so the app can show the actual reason.
+    try {
+      const response = result.error.context;
+      if (response && typeof response.json === 'function') {
+        const payload = await response.json();
+        if (typeof payload?.error === 'string' && payload.error.trim()) {
+          message = payload.error.trim();
+        }
+      }
+    } catch {
+      // Keep the original SDK message if the response body is unavailable.
+    }
+
+    throw new Error(message);
+  }
+
+  return result.data;
 }
 
 export async function sendRecoveryEmailLink(email, challenge) {
