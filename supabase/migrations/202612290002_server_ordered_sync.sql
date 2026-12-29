@@ -176,5 +176,8 @@ BEGIN
 END;
 $$;
 
+-- Prevent cached older app versions from bypassing server revision checks.
+REVOKE ALL ON FUNCTION public.sync_encrypted_records(jsonb) FROM PUBLIC, anon, authenticated;
+
 REVOKE ALL ON FUNCTION public.sync_encrypted_records_v2(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.sync_encrypted_records_v2(jsonb) TO authenticated;
