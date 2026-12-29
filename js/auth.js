@@ -1210,14 +1210,11 @@ export function setupAuth() {
         return;
       }
 
-      const recoveryReady = await hasRecoveryEnvelope(user.id);
-
-      if (!recoveryReady) {
-        await cloudSignOut();
-        await discardLegacyAccount('Required recovery envelope is missing.');
-        return;
-      }
-
+      /*
+       * A verified registration may still be pending its
+       * first local-to-cloud recovery-envelope upload.
+       * Complete that flow before checking the cloud row.
+       */
       if (readPendingSetup()) {
         try {
           await completePendingSetup(user);
@@ -1230,6 +1227,33 @@ export function setupAuth() {
         }
 
         showLock();
+        return;
+      }
+
+      const recoveryReady = await hasRecoveryEnvelope(user.id);
+
+      if (!recoveryReady) {
+        await cloudSignOut();
+
+        if (state.auth?.cloudUserId === user.id) {
+          await discardLegacyAccount('Matching cloud account has no required recovery envelope.');
+          return;
+        }
+
+        if (state.auth || await hasExistingLocalData()) {
+          show('signIn');
+          setMessage(
+            '#siMsg',
+            'This cloud account was not created through the required verified registration. Your other local account and its data were preserved.'
+          );
+          return;
+        }
+
+        show('setup');
+        setMessage(
+          '#suMsg',
+          'This cloud account was created without the required recovery setup and cannot be used. Create a new account to continue.'
+        );
         return;
       }
 
@@ -1563,12 +1587,23 @@ export async function initializeAccount() {
         return;
       }
 
-      if (
-        user.id !== state.auth.cloudUserId
-        || !isEmailVerified(user)
-      ) {
+      /*
+       * A different signed-in cloud identity must never
+       * cause this device's existing local account to be erased.
+       */
+      if (user.id !== state.auth.cloudUserId) {
         await cloudSignOut();
-        await discardLegacyAccount('Existing local account is not linked to a matching verified cloud identity.');
+        show('signIn');
+        setMessage(
+          '#siMsg',
+          'A different cloud account is signed in. Your existing local account and financial data were preserved. Sign in with the account linked to this device.'
+        );
+        return;
+      }
+
+      if (!isEmailVerified(user)) {
+        await cloudSignOut();
+        await discardLegacyAccount('Existing local cloud account is not email-verified.');
         return;
       }
 
