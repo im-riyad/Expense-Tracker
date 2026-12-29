@@ -70,24 +70,14 @@ export function renderSet() {
           ? `
             <div class="profile-edit-form">
 
-              <label for="setName">Full name</label>
+              <label for="setDisplayName">Display name</label>
               <input
-                id="setName"
+                id="setDisplayName"
                 type="text"
-                value="${esc(auth.name || '')}"
+                value="${esc(auth.displayName || '')}"
                 maxlength="80"
                 autocomplete="name"
-                placeholder="Enter your full name"
-                required
-              >
-
-              <label for="setEmail">Email address</label>
-              <input
-                id="setEmail"
-                type="email"
-                value="${esc(auth.email || '')}"
-                autocomplete="email"
-                placeholder="Enter email address"
+                placeholder="Enter your display name"
                 required
               >
 
@@ -146,11 +136,7 @@ export function renderSet() {
               </div>
 
               <div class="profile-name">
-                ${esc(auth.name || 'Your name')}
-              </div>
-
-              <div class="profile-email">
-                ${esc(auth.email || '')}
+                ${esc(auth.displayName || 'Your name')}
               </div>
             </div>
           `
@@ -163,15 +149,31 @@ export function renderSet() {
 
     <div class="group">
       <div class="row">
+        <span>Account name</span>
+        <span>${esc(auth.accountName || auth.name || '—')}</span>
+      </div>
+
+      <div class="row">
+        <span>Cloud email</span>
+        <span>${esc(auth.email || '—')}</span>
+      </div>
+
+      <div class="row">
+        <span>Verification</span>
+        <span>Verified</span>
+      </div>
+
+      <div class="row">
         <button class="lnk" id="signOut">
-          Log out
+          Sign out
         </button>
       </div>
     </div>
 
     <div class="foot">
-      Log out of your cloud account on this device. Your encrypted
-      local transactions, account profile, and PIN remain saved.
+      Your account name cannot be changed. Cloud email and password changes
+      must be completed through Supabase verification. They cannot be edited
+      from local profile settings. Signing out preserves encrypted local data.
     </div>
 
     <!-- Appearance -->
@@ -447,7 +449,7 @@ export function setupSettings() {
       case 'editProfile':
         profileEditing = true;
         renderSet();
-        $('#setName')?.focus();
+        $('#setDisplayName')?.focus();
         break;
 
       case 'cancelProfile':
@@ -456,28 +458,17 @@ export function setupSettings() {
         break;
 
       case 'saveProfile': {
-        const nameInput = $('#setName');
-        const emailInput = $('#setEmail');
+        const displayNameInput = $('#setDisplayName');
+        const displayName = displayNameInput.value.trim();
 
-        const name = nameInput.value.trim();
-        const email = emailInput.value.trim();
-
-        if (!name || name.length > 80) {
-          toast('Enter a valid name');
-          nameInput.focus();
-          return;
-        }
-
-        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          toast('Enter a valid email address');
-          emailInput.focus();
+        if (!displayName || displayName.length > 80) {
+          toast('Enter a valid display name');
+          displayNameInput.focus();
           return;
         }
 
         const oldAuth = { ...state.auth };
-
-        state.auth.name = name;
-        state.auth.email = email;
+        state.auth.displayName = displayName;
 
         if (!saveAuth()) {
           state.auth = oldAuth;
@@ -487,19 +478,19 @@ export function setupSettings() {
 
         profileEditing = false;
         renderSet();
-        toast('Profile updated');
+        toast('Display name updated');
 
         break;
       }
 
       case 'signOut': {
         const result = await ask(
-          'Log out of ExpenseTracker?',
-          'You will return to the sign-in screen. Your encrypted local transactions, account profile, PIN, and recovery material will remain on this device. Logging out does not delete your data.',
+          'Sign out of ExpenseTracker?',
+          'You will return to the sign-in screen. Your encrypted local transactions, account profile, PIN, and recovery material will remain on this device. Signing out does not delete your data.',
           [
             CANCEL,
             {
-              label: 'Log out',
+              label: 'Sign out',
               v: true
             }
           ]
@@ -516,7 +507,7 @@ export function setupSettings() {
           clearActiveDataKey();
 
           show('signIn');
-          toast('You have been logged out. Your local data is preserved.');
+          toast('You have been signed out. Your local data is preserved.');
         } catch (error) {
           toast(error.message || 'Could not log out. Your account remains unchanged.');
         }
