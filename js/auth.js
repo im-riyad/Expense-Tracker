@@ -585,11 +585,13 @@ async function tryPin() {
       try {
         await ensureRecoveryEnvelopeForCurrentAccount(submittedPin);
       } catch (recoveryError) {
-        setMessage(
-          '#lkMsg',
-          'Your local data is safe, but cloud recovery setup could not be completed: '
-            + (recoveryError?.message || 'Please try again later.')
-        );
+        if (!isNetworkUnavailableError(recoveryError)) {
+          setMessage(
+            '#lkMsg',
+            'Your local data is safe, but cloud recovery setup could not be completed: '
+              + (recoveryError?.message || 'Please try again later.')
+          );
+        }
       }
     }
 
@@ -674,6 +676,12 @@ function isEmailNotConfirmedError(error) {
 function isInvalidCredentialsError(error) {
   return /invalid[_ ]login[_ ]credentials|invalid login credentials/i
     .test(String(error?.message || ''));
+}
+
+function isNetworkUnavailableError(error) {
+  if (navigator.onLine === false) return true;
+  const message = String(error?.message || error || '');
+  return /failed to fetch|fetch failed|networkerror|network request failed|load failed|err_internet_disconnected|err_network_changed|err_name_not_resolved|connection (?:is )?(?:offline|lost|closed|reset)|timed? ?out|timeout/i.test(message);
 }
 
 function showPendingRegistrationForm(pending, message) {
@@ -1884,6 +1892,7 @@ export async function initializeAccount() {
   }
 
   if (state.auth?.cloudUserId) {
+    let cachedSessionUserId = null;
     try {
       /*
        * A missing session is the normal signed-out state.
@@ -1892,6 +1901,7 @@ export async function initializeAccount() {
        * Keep local data intact and show the sign-in screen.
        */
       const session = await getSession();
+      cachedSessionUserId = session?.user?.id || null;
 
       if (!session?.user) {
         show('signIn');
@@ -1943,6 +1953,36 @@ export async function initializeAccount() {
       return;
 
     } catch (error) {
+      /*
+       * Permit local PIN unlock only for a device that already
+       * completed verified cloud registration and recovery setup.
+       * The cached session must match the locally linked cloud user,
+       * and the local PIN verifier plus wrapped DEK must exist.
+       */
+      let localUnlockAvailable = false;
+      if (
+        isNetworkUnavailableError(error)
+        && cachedSessionUserId === state.auth.cloudUserId
+        && state.auth.salt
+        && state.auth.hash
+      ) {
+        try {
+          localUnlockAvailable = await hasLocalDataKey();
+        } catch {
+          localUnlockAvailable = false;
+        }
+      }
+
+      if (localUnlockAvailable) {
+        console.info('Cloud verification unavailable; allowing verified local PIN unlock.');
+        showLock();
+        setMessage(
+          '#lkMsg',
+          'Offline mode: unlock with your PIN. Cloud synchronization will resume when you reconnect.'
+        );
+        return;
+      }
+
       console.error('Could not validate existing cloud account:', error);
       show('signIn');
       setMessage(
