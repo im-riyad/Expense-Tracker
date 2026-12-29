@@ -200,6 +200,84 @@ export async function getLocalKeyEnvelope() {
   return record.envelope;
 }
 
+/* ---------- device biometric key envelope ---------- */
+
+const BIO_KEY_ID = 'local-biometric-dek';
+
+export async function createLocalBiometricEnvelope(envelope) {
+  if (
+    !envelope
+    || envelope.type !== 'webauthn-prf-wrapped-dek'
+    || envelope.version !== 1
+  ) {
+    throw new Error('Invalid biometric key envelope.');
+  }
+
+  const userId = await getKeyStoreUserId();
+  const db = await openDatabase();
+  const transaction = db.transaction(STORES.KEY_MATERIAL, 'readwrite');
+  const completion = transactionDone(transaction);
+  const store = transaction.objectStore(STORES.KEY_MATERIAL);
+
+  store.add({
+    id: BIO_KEY_ID,
+    userId,
+    purpose: 'biometric-data-encryption',
+    envelope,
+    updatedAt: new Date().toISOString()
+  });
+
+  try {
+    await completion;
+    return true;
+  } catch (error) {
+    await completion.catch(() => {});
+    if (error?.name === 'ConstraintError') {
+      throw new Error('Biometric unlock is already configured on this device.');
+    }
+    throw error;
+  }
+}
+
+export async function getLocalBiometricEnvelope() {
+  const userId = await getKeyStoreUserId();
+  const db = await openDatabase();
+  const transaction = db.transaction(STORES.KEY_MATERIAL, 'readonly');
+  const completion = transactionDone(transaction);
+  const record = await requestToPromise(
+    transaction.objectStore(STORES.KEY_MATERIAL).get(BIO_KEY_ID)
+  );
+  await completion;
+
+  if (!record) return null;
+  if (record.userId !== userId || record.purpose !== 'biometric-data-encryption') {
+    throw new Error('Stored biometric credential belongs to another account.');
+  }
+  return record.envelope || null;
+}
+
+export async function deleteLocalBiometricEnvelope() {
+  const userId = await getKeyStoreUserId();
+  const db = await openDatabase();
+  const transaction = db.transaction(STORES.KEY_MATERIAL, 'readwrite');
+  const completion = transactionDone(transaction);
+  const store = transaction.objectStore(STORES.KEY_MATERIAL);
+  const existing = await requestToPromise(store.get(BIO_KEY_ID));
+
+  if (existing && (
+    existing.userId !== userId
+    || existing.purpose !== 'biometric-data-encryption'
+  )) {
+    transaction.abort();
+    await completion.catch(() => {});
+    throw new Error('Refusing to remove another account’s biometric credential.');
+  }
+
+  if (existing) store.delete(BIO_KEY_ID);
+  await completion;
+  return true;
+}
+
 /* ---------- remove local key envelope ---------- */
 
 export async function deleteLocalKeyEnvelope() {
