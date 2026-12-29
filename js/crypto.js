@@ -484,20 +484,274 @@ export async function wrapDataKeyForRecovery(
   };
 }
 
-/* ---------- biometric support ---------- */
+/* ---------- WebAuthn biometric key protection ---------- */
+
+function webAuthnBytes(value) {
+  if (value instanceof ArrayBuffer) {
+    return new Uint8Array(value);
+  }
+
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  }
+
+  throw new Error('The authenticator returned invalid key material.');
+}
+
+function biometricPrfResult(credential) {
+  const result = credential
+    ?.getClientExtensionResults?.()
+    ?.prf
+    ?.results
+    ?.first;
+
+  if (!result) {
+    throw new Error(
+      'This authenticator does not provide the secure key feature required for biometric unlock. Your PIN is still available.'
+    );
+  }
+
+  const bytes = webAuthnBytes(result);
+
+  if (bytes.length !== 32) {
+    throw new Error('The authenticator returned an invalid biometric key.');
+  }
+
+  return bytes;
+}
+
+function biometricCredentialId(value) {
+  const bytes = unb64(value);
+
+  if (bytes.length < 16 || bytes.length > 1024) {
+    throw new Error('The saved biometric credential is invalid.');
+  }
+
+  return bytes;
+}
 
 export async function bioSupported() {
-  return false;
+  if (
+    !globalThis.isSecureContext
+    || !navigator.credentials?.create
+    || !navigator.credentials?.get
+    || !globalThis.PublicKeyCredential
+    || typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== 'function'
+  ) {
+    return false;
+  }
+
+  try {
+    return await PublicKeyCredential
+      .isUserVerifyingPlatformAuthenticatorAvailable();
+  } catch {
+    return false;
+  }
 }
 
-export async function bioRegister() {
-  throw new Error(
-    'Biometric key protection is not implemented yet.'
-  );
+/*
+ * Register a platform authenticator and use its WebAuthn PRF output
+ * to encrypt the existing device DEK. The DEK itself is never stored
+ * in the credential record or localStorage.
+ */
+export async function bioRegister(email, rawDataKey) {
+  requireSecureCrypto();
+
+  if (!(await bioSupported())) {
+    throw new Error('A supported device authenticator is not available.');
+  }
+
+  requireDataKey(rawDataKey);
+
+  if (typeof email !== 'string' || !email.trim()) {
+    throw new Error('The cloud account email is unavailable.');
+  }
+
+  const challenge = rnd(32);
+  const userId = rnd(32);
+  const prfSalt = rnd(32);
+  let prfBytes = null;
+
+  try {
+    const credential = await navigator.credentials.create({
+      publicKey: {
+        challenge,
+        rp: {
+          name: 'ExpenseTracker',
+          id: location.hostname
+        },
+        user: {
+          id: userId,
+          name: email.trim().toLowerCase(),
+          displayName: 'ExpenseTracker'
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 }
+        ],
+        timeout: 60000,
+        attestation: 'none',
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          residentKey: 'preferred',
+          userVerification: 'required'
+        },
+        extensions: {
+          prf: {
+            eval: { first: prfSalt }
+          }
+        }
+      }
+    });
+
+    if (!credential?.rawId) {
+      throw new Error('The device did not create a biometric credential.');
+    }
+
+    const creationPrf = credential.getClientExtensionResults?.()?.prf;
+
+    if (creationPrf?.enabled !== true) {
+      throw new Error(
+        'Your device authenticator does not support secure biometric key protection (WebAuthn PRF). Use your PIN on this device.'
+      );
+    }
+
+    // Verify that this exact credential can release its PRF output.
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        challenge: rnd(32),
+        allowCredentials: [{
+          type: 'public-key',
+          id: credential.rawId
+        }],
+        userVerification: 'required',
+        timeout: 60000,
+        extensions: {
+          prf: {
+            eval: { first: prfSalt }
+          }
+        }
+      }
+    });
+
+    prfBytes = biometricPrfResult(assertion);
+    const wrappingKey = await crypto.subtle.importKey(
+      'raw',
+      prfBytes,
+      { name: 'AES-GCM' },
+      false,
+      ['encrypt']
+    );
+    const iv = rnd(12);
+    const encryptedKey = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, tagLength: 128 },
+      wrappingKey,
+      rawDataKey
+    );
+
+    return {
+      version: 1,
+      type: 'webauthn-prf-wrapped-dek',
+      credentialId: b64(new Uint8Array(credential.rawId)),
+      prfSalt: b64(prfSalt),
+      iv: b64(iv),
+      encryptedKey: b64(encryptedKey),
+      rpId: location.hostname,
+      createdAt: new Date().toISOString()
+    };
+  } catch (error) {
+    if (error?.name === 'NotAllowedError') {
+      throw new Error('Biometric setup was cancelled. Your PIN remains unchanged.');
+    }
+    throw error;
+  } finally {
+    challenge.fill(0);
+    userId.fill(0);
+    prfSalt.fill(0);
+    prfBytes?.fill(0);
+  }
 }
 
-export async function bioAuth() {
-  throw new Error(
-    'Biometric key protection is not implemented yet.'
-  );
+/*
+ * Require a fresh user-verifying WebAuthn assertion, derive the same
+ * credential-scoped PRF output, and decrypt the local DEK envelope.
+ */
+export async function bioAuth(envelope) {
+  requireSecureCrypto();
+
+  if (
+    envelope?.version !== 1
+    || envelope?.type !== 'webauthn-prf-wrapped-dek'
+    || typeof envelope.rpId !== 'string'
+    || envelope.rpId !== location.hostname
+    || typeof envelope.prfSalt !== 'string'
+    || typeof envelope.iv !== 'string'
+    || typeof envelope.encryptedKey !== 'string'
+  ) {
+    throw new Error('The saved biometric key envelope is invalid for this site.');
+  }
+
+  const credentialId = biometricCredentialId(envelope.credentialId);
+  const prfSalt = unb64(envelope.prfSalt);
+  const iv = unb64(envelope.iv);
+  const encryptedKey = unb64(envelope.encryptedKey);
+
+  if (
+    prfSalt.length !== 32
+    || iv.length !== 12
+    || encryptedKey.length !== 48
+  ) {
+    throw new Error('The saved biometric key envelope is damaged.');
+  }
+
+  let prfBytes = null;
+  let raw = null;
+
+  try {
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        challenge: rnd(32),
+        allowCredentials: [{
+          type: 'public-key',
+          id: credentialId
+        }],
+        userVerification: 'required',
+        timeout: 60000,
+        extensions: {
+          prf: {
+            eval: { first: prfSalt }
+          }
+        }
+      }
+    });
+
+    prfBytes = biometricPrfResult(assertion);
+    const wrappingKey = await crypto.subtle.importKey(
+      'raw',
+      prfBytes,
+      { name: 'AES-GCM' },
+      false,
+      ['decrypt']
+    );
+    raw = new Uint8Array(await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv, tagLength: 128 },
+      wrappingKey,
+      encryptedKey
+    ));
+
+    requireDataKey(raw);
+    return raw;
+  } catch (error) {
+    raw?.fill(0);
+    if (error?.name === 'NotAllowedError') {
+      throw new Error('Biometric authentication was cancelled or not completed. You can unlock with your PIN.');
+    }
+    if (error?.name === 'OperationError') {
+      throw new Error('Biometric key verification failed. Use your device PIN to unlock.');
+    }
+    throw error;
+  } finally {
+    prfBytes?.fill(0);
+    prfSalt.fill(0);
+  }
 }
