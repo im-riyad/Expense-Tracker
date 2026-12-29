@@ -402,6 +402,7 @@ export async function saveTx() {
     if (wasEdit) {
       await updateTransaction(
         userId,
+        state.auth?.cloudUserId,
         transactionId,
         record
       );
@@ -411,12 +412,13 @@ export async function saveTx() {
        * The database remains the source of truth.
        */
 
-      const storage = await initializeTransactionStore();
+      const storage = await initializeTransactionStore(state.auth?.cloudUserId);
 
       state.items = storage.transactions;
     } else {
       const created = await createTransaction(
         userId,
+        state.auth?.cloudUserId,
         record
       );
 
@@ -533,6 +535,7 @@ async function deleteTransaction() {
 
     await softDeleteTransaction(
       userId,
+      state.auth?.cloudUserId,
       transactionId
     );
 
