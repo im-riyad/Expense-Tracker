@@ -385,7 +385,7 @@ async function reauthenticateCloudAccount(currentPassword) {
   requireValue(currentPassword, 'Enter your current cloud password.');
 
   const client = getSupabaseClient();
-  const user = unwrap(await client.auth.getUser());
+  const { user } = unwrap(await client.auth.getUser());
 
   requireValue(user?.email, 'The signed-in cloud email is unavailable.');
   requireValue(isEmailVerified(user), 'Verify your cloud email before changing account credentials.');
