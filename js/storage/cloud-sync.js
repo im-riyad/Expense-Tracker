@@ -182,6 +182,11 @@ async function performSync(cloudUserId) {
       mergedById.set(remoteRecord.id, remoteRecord);
     } else if (localRecord.cryptoUserId !== cloudUserId) {
       throw new Error('A local transaction belongs to another cloud identity. Sync stopped safely.');
+    } else if (
+      compareRecords(remoteRecord, localRecord) === 0 &&
+      JSON.stringify(remoteRecord.payload) !== JSON.stringify(localRecord.payload)
+    ) {
+      throw new Error('A transaction has conflicting edits with the same revision. No records were overwritten; please keep both devices online and retry.');
     }
   }
 
@@ -242,16 +247,34 @@ export function syncTransactions(cloudUserId) {
     if (activeSyncUserId !== cloudUserId) {
       return Promise.reject(new Error('Another cloud account synchronization is already running.'));
     }
-    return activeSyncPromise;
+
+    // Queue another pass so local edits made during an active
+    // sync are included rather than silently waiting for next login.
+    let queued;
+    queued = activeSyncPromise
+      .then(() => performSync(cloudUserId))
+      .finally(() => {
+        if (activeSyncPromise === queued) {
+          activeSyncPromise = null;
+          activeSyncUserId = null;
+        }
+      });
+
+    activeSyncPromise = queued;
+    return queued;
   }
 
   activeSyncUserId = cloudUserId;
-  activeSyncPromise = performSync(cloudUserId).finally(() => {
-    activeSyncPromise = null;
-    activeSyncUserId = null;
+  let initial;
+  initial = performSync(cloudUserId).finally(() => {
+    if (activeSyncPromise === initial) {
+      activeSyncPromise = null;
+      activeSyncUserId = null;
+    }
   });
 
-  return activeSyncPromise;
+  activeSyncPromise = initial;
+  return initial;
 }
 
 /* Retry deferred offline changes when connectivity returns. */
