@@ -64,6 +64,8 @@ function splitTransaction(record) {
     updatedAt,
     deletedAt,
     revision,
+    serverRevision,
+    syncPending,
     encrypted,
     encryptionVersion,
     payload,
@@ -79,7 +81,9 @@ function splitTransaction(record) {
       createdAt,
       updatedAt,
       deletedAt: deletedAt ?? null,
-      revision: revision ?? 1
+      revision: revision ?? 1,
+      serverRevision: Number.isInteger(Number(serverRevision)) ? Number(serverRevision) : null,
+      syncPending: syncPending === true
     },
     financialData
   };
@@ -146,6 +150,8 @@ async function decryptTransaction(record, key) {
     updatedAt: record.updatedAt,
     deletedAt: record.deletedAt ?? null,
     revision: record.revision ?? 1,
+    serverRevision: Number.isInteger(Number(record.serverRevision)) ? Number(record.serverRevision) : null,
+    syncPending: record.syncPending === true,
     ...financialData
   };
 }
@@ -456,7 +462,9 @@ export async function createTransaction(userId, cloudUserId, data) {
     createdAt: now,
     updatedAt: now,
     deletedAt: null,
-    revision: 1
+    revision: 1,
+    serverRevision: 0,
+    syncPending: true
   };
 
   const encryptedRecord = await encryptTransaction(
@@ -533,7 +541,9 @@ export async function updateTransaction(
     cryptoUserId: cloudUserId,
     createdAt: decrypted.createdAt,
     updatedAt: now,
-    revision: (decrypted.revision || 0) + 1
+    revision: (decrypted.revision || 0) + 1,
+    serverRevision: Number.isInteger(Number(existing.serverRevision)) ? Number(existing.serverRevision) : null,
+    syncPending: true
   };
 
   const encryptedRecord = await encryptTransaction(
@@ -602,7 +612,9 @@ export async function softDeleteTransaction(
     ...decrypted,
     deletedAt: now,
     updatedAt: now,
-    revision: (decrypted.revision || 0) + 1
+    revision: (decrypted.revision || 0) + 1,
+    serverRevision: Number.isInteger(Number(existing.serverRevision)) ? Number(existing.serverRevision) : null,
+    syncPending: true
   };
 
   // Re-encrypt even if the original record was plaintext.
