@@ -680,6 +680,7 @@ export async function resolveTransactionConflict(transactionId, resolution) {
     resolved = await encryptTransaction({
       ...decrypted,
       serverRevision: Number(conflict.cloudServerRevision),
+      serverUpdatedAt: Number(conflict.cloudServerUpdatedAt) || 0,
       syncPending: true,
       syncConflict: null
     }, key);
@@ -699,6 +700,7 @@ export async function resolveTransactionConflict(transactionId, resolution) {
       updatedAt: Number(conflict.cloudUpdatedAt) || existing.updatedAt,
       deletedAt: conflict.cloudDeletedAt ?? null,
       serverRevision: Number(conflict.cloudServerRevision),
+      serverUpdatedAt: Number(conflict.cloudServerUpdatedAt) || 0,
       syncPending: false,
       syncConflict: null,
       payload: conflict.cloudPayload
