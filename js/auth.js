@@ -62,6 +62,7 @@ import {
   hasRecoveryEnvelope,
   requestRecoveryChallenge,
   sendRecoveryEmailLink,
+  cancelRecoveryChallenge,
   redeemRecoveryChallenge,
   signOut as cloudSignOut
 } from './cloud-auth.js';
@@ -1376,12 +1377,26 @@ export function setupAuth() {
           throw new Error('Could not create a recovery authorization. Your cloud records remain unchanged.');
         }
 
+        try {
+          // Keep the authenticated session until the email request succeeds.
+          // If Supabase rejects the request, use that session to cancel the
+          // unused challenge so it cannot be redeemed later.
+          await sendRecoveryEmailLink(email, challenge.challenge);
+        } catch (emailError) {
+          try {
+            await cancelRecoveryChallenge(challenge.challenge);
+          } catch (cancelError) {
+            console.warn('Could not cancel unused recovery challenge:', cancelError);
+          }
+
+          throw emailError;
+        }
+
         await cloudSignOut();
-        await sendRecoveryEmailLink(email, challenge.challenge);
 
         setMessage(
           '#siMsg',
-          'This device needs encryption recovery. We sent a fresh sign-in and recovery link to your verified email. Open it on this same device to continue. Your existing devices and cloud records are unchanged.'
+          'A fresh sign-in and recovery link has been requested for your verified email. Open it on this same device to continue. Your existing devices and cloud records are unchanged.'
         );
 
         return;
