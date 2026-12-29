@@ -6,8 +6,6 @@ const RECOVERY_PRIVATE_KEY = Deno.env.get("RECOVERY_PRIVATE_KEY")!;
 const RECOVERY_KEY_ID = "expense-tracker-recovery-rsa3072-v1";
 const APP_ORIGIN = "https://im-riyad.github.io";
 const APP_URL = "https://im-riyad.github.io/ExpenseTracker/";
-const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
-const RECOVERY_FROM_EMAIL = Deno.env.get("RECOVERY_FROM_EMAIL")!;
 
 const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false }
@@ -61,38 +59,6 @@ async function getAuthenticatedUser(request: Request) {
   return data.user;
 }
 
-async function sendRecoveryEmail(email: string, token: string) {
-  const link = new URL(APP_URL);
-  link.searchParams.set("recovery_token", token);
-
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${RESEND_API_KEY}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      from: RECOVERY_FROM_EMAIL,
-      to: [email],
-      subject: "ExpenseTracker encryption recovery",
-      html: `
-        <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#171717;line-height:1.6">
-          <h2>Recover your ExpenseTracker account</h2>
-          <p>A request was made to restore access to your encrypted financial records on a new device.</p>
-          <p>This link expires in 10 minutes and can be used once.</p>
-          <p><a href="${link.toString()}" style="display:inline-block;padding:12px 18px;background:#171717;color:#fff;text-decoration:none;border-radius:6px">Authorize encryption recovery</a></p>
-          <p>If you did not request this, ignore this email. Your financial records have not been changed.</p>
-        </div>
-      `
-    })
-  });
-
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Recovery email delivery failed (${response.status}): ${detail.slice(0, 300)}`);
-  }
-}
-
 async function requestRecovery(user: { id: string; email?: string }) {
   if (!user.email) throw new Error("The verified account email is unavailable.");
 
@@ -122,14 +88,15 @@ async function requestRecovery(user: { id: string; email?: string }) {
 
   if (insertError) throw insertError;
 
-  try {
-    await sendRecoveryEmail(user.email, token);
-  } catch (error) {
-    await admin.from("recovery_authorizations").delete().eq("token_hash", tokenHash);
-    throw error;
-  }
-
-  return json(200, { ok: true, message: "Recovery authorization email sent." });
+  // The browser sends this opaque challenge through Supabase's configured
+  // email magic-link flow. The link itself authenticates the mailbox owner;
+  // this additional challenge is short-lived and single-use.
+  return json(200, {
+    ok: true,
+    challenge: token,
+    expiresInSeconds: 600,
+    message: "Recovery challenge created. Continue with the email verification step."
+  });
 }
 
 async function redeemRecovery(user: { id: string }, token: string) {
