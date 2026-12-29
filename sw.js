@@ -1,4 +1,3 @@
-```javascript
 'use strict';
 
 const CACHE_NAME = 'expensetracker-v12';
@@ -112,4 +111,3 @@ self.addEventListener('fetch', event => {
     })
   );
 });
-```
