@@ -64,9 +64,11 @@ export function renderHist() {
     return;
   }
 
-  const list = [...state.items].sort((a, b) => {
+  const list = [...state.items].filter(item => item.deletedAt == null).sort((a, b) => {
     return b.date.localeCompare(a.date) || b.ts - a.ts;
   });
+
+  const deletedConflicts = state.items.filter(item => item.deletedAt != null && item.syncConflict);
 
   const shown = list.slice(0, state.histLimit);
 
@@ -143,6 +145,24 @@ export function renderHist() {
       >
         Show more (${list.length - state.histLimit} older)
       </button>
+    `;
+  }
+
+  if (deletedConflicts.length) {
+    html += `
+      <section style="margin-top:18px">
+        <div class="gt">Deleted transaction conflicts</div>
+        ${deletedConflicts.map(item => `
+          <div class="sync-conflict" style="padding:12px;margin-bottom:10px;border:1px solid var(--line);border-radius:12px">
+            <strong>${esc(item.note || item.cat || 'Deleted transaction')}</strong>
+            <small style="display:block;margin:5px 0 9px">This deletion conflicts with a newer cloud version. Choose whether to keep the deletion or restore the cloud version.</small>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="lnk" data-conflict-local="${esc(item.id)}">Keep deletion</button>
+              <button type="button" class="lnk" data-conflict-cloud="${esc(item.id)}">Restore cloud version</button>
+            </div>
+          </div>
+        `).join('')}
+      </section>
     `;
   }
 
