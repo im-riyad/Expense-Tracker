@@ -394,7 +394,9 @@ export async function unlock() {
    * Load and decrypt transactions before exposing
    * the main application.
    */
-  const storage = await initializeTransactionStore();
+  const storage = await initializeTransactionStore(
+    state.auth?.cloudUserId
+  );
 
   state.items = storage.transactions;
 
