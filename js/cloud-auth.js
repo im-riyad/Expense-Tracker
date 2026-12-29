@@ -432,6 +432,41 @@ export async function changeCloudPassword(password, currentPassword) {
   }));
 }
 
+/* ---------- password reset ---------- */
+
+export async function requestCloudPasswordReset(email) {
+  const normalizedEmail = normalizeEmail(email);
+
+  requireValue(normalizedEmail, 'Email is required.');
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+    throw new Error('Enter a valid email address.');
+  }
+
+  const redirect = new URL(emailRedirectUrl());
+  redirect.searchParams.set('password_recovery', '1');
+
+  return unwrap(await getSupabaseClient().auth.resetPasswordForEmail(
+    normalizedEmail,
+    { redirectTo: redirect.href }
+  ));
+}
+
+export async function completeCloudPasswordReset(password) {
+  requireValue(password, 'New password is required.');
+  if (password.length < 8) {
+    throw new Error('Your new password must be at least 8 characters.');
+  }
+
+  const client = getSupabaseClient();
+  const { session } = unwrap(await client.auth.getSession());
+  requireValue(session?.user?.id, 'The password-reset session is missing or expired. Request a new reset email.');
+
+  const { user } = unwrap(await client.auth.getUser());
+  requireValue(user && isEmailVerified(user), 'A verified password-reset session is required.');
+
+  return unwrap(await client.auth.updateUser({ password }));
+}
+
 /* ---------- session management ---------- */
 
 export async function signOut() {
