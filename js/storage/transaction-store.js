@@ -62,6 +62,7 @@ function splitTransaction(record) {
     ts,
     createdAt,
     updatedAt,
+    serverUpdatedAt,
     deletedAt,
     revision,
     serverRevision,
@@ -84,6 +85,7 @@ function splitTransaction(record) {
       deletedAt: deletedAt ?? null,
       revision: revision ?? 1,
       serverRevision: Number.isInteger(Number(serverRevision)) ? Number(serverRevision) : null,
+      serverUpdatedAt: Number(serverUpdatedAt) || 0,
       syncPending: syncPending === true,
       syncConflict: syncConflict ?? null
     },
@@ -153,6 +155,7 @@ async function decryptTransaction(record, key) {
     deletedAt: record.deletedAt ?? null,
     revision: record.revision ?? 1,
     serverRevision: Number.isInteger(Number(record.serverRevision)) ? Number(record.serverRevision) : null,
+    serverUpdatedAt: Number(record.serverUpdatedAt) || 0,
     syncPending: record.syncPending === true,
     syncConflict: record.syncConflict ?? null,
     ...financialData
