@@ -403,7 +403,7 @@ export async function changeCloudEmail(email, currentPassword) {
   const normalizedEmail = normalizeEmail(email);
 
   requireValue(normalizedEmail, 'Email is required.');
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     throw new Error('Enter a valid email address.');
   }
 
@@ -438,7 +438,7 @@ export async function requestCloudPasswordReset(email) {
   const normalizedEmail = normalizeEmail(email);
 
   requireValue(normalizedEmail, 'Email is required.');
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     throw new Error('Enter a valid email address.');
   }
 
