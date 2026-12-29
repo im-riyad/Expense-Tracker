@@ -344,11 +344,22 @@ async function performSync(cloudUserId) {
         // alongside it. Neither version is silently discarded.
         const latestLocal = await getAllByIndex(STORE, 'userId', localUserId);
         const current = latestLocal.find(record => record.id === candidate.id);
-        if (current && JSON.stringify(current) === JSON.stringify(candidate)) {
+        if (current) {
+          // If the user edited again while this request was in flight,
+          // preserve that newest local payload and attach the same cloud
+          // conflict snapshot to it rather than replacing it with candidate.
+          const preservedConflict = {
+            ...current,
+            syncPending: false,
+            syncConflict: {
+              ...conflictRecord.syncConflict,
+              localRevision: Number(current.revision) || 1
+            }
+          };
           await replaceLocalRecords(
             localUserId,
             latestLocal,
-            [conflictRecord]
+            [preservedConflict]
           );
         }
         conflicts++;
@@ -377,8 +388,21 @@ async function performSync(cloudUserId) {
 
     const latestLocal = await getAllByIndex(STORE, 'userId', localUserId);
     const current = latestLocal.find(record => record.id === candidate.id);
-    if (current && JSON.stringify(current) === JSON.stringify(candidate)) {
-      await replaceLocalRecords(localUserId, latestLocal, [acknowledgedRecord]);
+    if (current) {
+      if (JSON.stringify(current) === JSON.stringify(candidate)) {
+        await replaceLocalRecords(localUserId, latestLocal, [acknowledgedRecord]);
+      } else {
+        // A newer local edit arrived while the submitted snapshot was in
+        // flight. Advance only its server baseline; keep its encrypted
+        // payload pending so the next CAS is based on the accepted version.
+        const newerLocal = {
+          ...current,
+          serverRevision: Number(acknowledgement.server_revision),
+          serverUpdatedAt: toMillis(acknowledgement.server_updated_at),
+          syncPending: true
+        };
+        await replaceLocalRecords(localUserId, latestLocal, [newerLocal]);
+      }
     }
 
     uploaded++;
