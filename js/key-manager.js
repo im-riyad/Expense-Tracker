@@ -130,6 +130,42 @@ export function clearActiveDataKey() {
   activeDataKey = null;
 }
 
+/* ---------- recover and re-protect an existing device key ---------- */
+
+export async function replaceDataKeyPinFromRecovery(encodedDataKey, newPin) {
+  activeDataKey = null;
+
+  const previousEnvelope = await getLocalKeyEnvelope();
+  if (!previousEnvelope) {
+    throw new Error('This device has no existing encryption key. This recovery flow cannot initialize or replace a device account.');
+  }
+
+  if (typeof encodedDataKey !== 'string' || !encodedDataKey) {
+    throw new Error('The cloud recovery key is missing.');
+  }
+
+  const binary = atob(encodedDataKey);
+  const raw = Uint8Array.from(binary, char => char.charCodeAt(0));
+
+  if (raw.length !== 32) {
+    raw.fill(0);
+    throw new Error('The cloud recovery key has an invalid length.');
+  }
+
+  try {
+    const key = await importDataKey(raw);
+    const newEnvelope = await wrapDataKeyWithPin(raw, newPin);
+
+    // Replace only the existing local DEK envelope. Transaction records are untouched.
+    await replaceLocalKeyEnvelope(newEnvelope);
+    activeDataKey = key;
+
+    return { previousEnvelope };
+  } finally {
+    raw.fill(0);
+  }
+}
+
 /* ---------- change PIN protection ---------- */
 
 export async function changeDataKeyPin(
