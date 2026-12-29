@@ -191,6 +191,32 @@
     </form>
   </section>
 
+  <!-- NEW DEVICE ENCRYPTION RECOVERY -->
+  <section id="recovery" class="screen ps" hidden>
+    <div class="logo">৳</div>
+    <h1>Restore your account</h1>
+    <p class="mut c" style="margin:0;max-width:320px">
+      Verified email:
+      <strong id="recoveryEmail"></strong>
+    </p>
+    <p class="mut c" style="max-width:320px">
+      Create a local profile and PIN for this device. Your original cloud encryption key and financial history will be restored.
+    </p>
+    <form id="recoveryForm" class="fcard" autocomplete="off">
+      <input id="recoveryAccountName" type="text" maxlength="80" placeholder="Account name" required>
+      <input id="recoveryDisplayName" type="text" maxlength="80" placeholder="Display name" required>
+      <label for="recoveryPinLength">Local security PIN length</label>
+      <select id="recoveryPinLength" required>
+        <option value="4">4-digit PIN</option>
+        <option value="6">6-digit PIN</option>
+      </select>
+      <input id="recoveryPin" type="password" inputmode="numeric" maxlength="6" placeholder="Create PIN" autocomplete="new-password" required>
+      <input id="recoveryPinConfirm" type="password" inputmode="numeric" maxlength="6" placeholder="Confirm PIN" autocomplete="new-password" required>
+      <div class="msg" id="recoveryMsg"></div>
+      <button class="primary" type="submit">Restore encrypted history</button>
+    </form>
+  </section>
+
 
   <!-- MANDATORY EMAIL VERIFICATION -->
   <section id="verification" class="screen ps" hidden>
