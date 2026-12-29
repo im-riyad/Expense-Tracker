@@ -59,6 +59,79 @@ async function getAuthenticatedUser(request: Request) {
   return data.user;
 }
 
+function getJwtAuthTime(request: Request): number | null {
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.replace(/^Bearer\s+/i, "");
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+
+  try {
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return Number.isFinite(payload.auth_time) ? Number(payload.auth_time) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function redeemPasswordAuthorizedKey(request: Request, user: { id: string }) {
+  const authTime = getJwtAuthTime(request);
+  const now = Math.floor(Date.now() / 1000);
+
+  // getAuthenticatedUser has already verified the JWT with Supabase Auth.
+  // This additional check proves that the password sign-in happened recently.
+  if (!authTime || authTime > now + 30 || now - authTime > 300) {
+    throw new Error("Recent cloud-password authentication is required. Enter your cloud password again.");
+  }
+
+  const { data: envelopeRow, error: envelopeError } = await admin
+    .from("key_envelopes")
+    .select("encrypted_key")
+    .eq("user_id", user.id)
+    .eq("envelope_type", "recovery")
+    .eq("key_version", 1)
+    .maybeSingle();
+
+  if (envelopeError) throw new Error("Could not read the account recovery envelope.");
+  if (!envelopeRow?.encrypted_key) throw new Error("No encryption recovery key is available for this account.");
+
+  const envelope = typeof envelopeRow.encrypted_key === "string"
+    ? JSON.parse(envelopeRow.encrypted_key)
+    : envelopeRow.encrypted_key;
+
+  if (
+    envelope?.type !== "recovery-wrapped-dek" ||
+    envelope?.algorithm !== "RSA-OAEP-SHA256" ||
+    envelope?.keyId !== RECOVERY_KEY_ID ||
+    envelope?.version !== 1 ||
+    typeof envelope?.encryptedKey !== "string"
+  ) {
+    throw new Error("The stored recovery envelope is not supported.");
+  }
+
+  const privateKey = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToBytes(RECOVERY_PRIVATE_KEY),
+    { name: "RSA-OAEP", hash: "SHA-256" },
+    false,
+    ["decrypt"]
+  );
+
+  const rawKey = new Uint8Array(await crypto.subtle.decrypt(
+    { name: "RSA-OAEP" },
+    privateKey,
+    base64ToBytes(envelope.encryptedKey)
+  ));
+
+  if (rawKey.length !== 32) {
+    rawKey.fill(0);
+    throw new Error("Recovered encryption key has an invalid length.");
+  }
+
+  const encoded = btoa(String.fromCharCode(...rawKey));
+  rawKey.fill(0);
+  return json(200, { ok: true, dataKey: encoded, keyVersion: 1 });
+}
+
 async function requestRecovery(user: { id: string; email?: string }) {
   if (!user.email) throw new Error("The verified account email is unavailable.");
 
@@ -271,6 +344,9 @@ Deno.serve(async (request: Request) => {
   try {
     const user = await getAuthenticatedUser(request);
     const body = await request.json();
+    if (body?.action === "redeem_password") {
+      return await redeemPasswordAuthorizedKey(request, user);
+    }
     if (body?.action === "request") return await requestRecovery(user);
     if (body?.action === "cancel" && typeof body.token === "string") {
       return await cancelRecovery(user, body.token);
@@ -281,7 +357,7 @@ Deno.serve(async (request: Request) => {
     return json(400, { error: "Invalid recovery request." });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Recovery request failed.";
-    const status = /session|verified/i.test(message) ? 401 : 400;
+    const status = /session|verified|recent cloud-password authentication/i.test(message) ? 401 : 400;
     return json(status, { error: message });
   }
 });
