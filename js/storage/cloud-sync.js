@@ -325,6 +325,32 @@ async function performSync(cloudUserId) {
         }
 
         const latestDecoded = await decodeCloudRecord(latest, localUserId, cloudUserId, key);
+
+        // A previous request may have committed successfully while its
+        // response was lost. If the cloud snapshot exactly matches this
+        // candidate, treat the retry as an acknowledgement, not a conflict.
+        const alreadyCommitted =
+          JSON.stringify(candidate.payload) === JSON.stringify(latestDecoded.payload) &&
+          Number(candidate.revision) === latestDecoded.revision &&
+          toMillis(candidate.deletedAt) === toMillis(latestDecoded.deletedAt);
+
+        if (alreadyCommitted) {
+          const latestLocal = await getAllByIndex(STORE, 'userId', localUserId);
+          const current = latestLocal.find(record => record.id === candidate.id);
+          if (current) {
+            const acknowledged = {
+              ...current,
+              serverRevision: latestDecoded.serverRevision,
+              serverUpdatedAt: latestDecoded.serverUpdatedAt,
+              syncPending: false,
+              syncConflict: null
+            };
+            await replaceLocalRecords(localUserId, latestLocal, [acknowledged]);
+          }
+          uploaded++;
+          continue;
+        }
+
         const conflictRecord = {
           ...candidate,
           syncPending: false,
