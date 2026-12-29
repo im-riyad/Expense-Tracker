@@ -219,26 +219,27 @@ export async function redeemRecoveryChallenge(challenge) {
 
 /* ---------- existing-device forgotten-PIN recovery ---------- */
 
-export async function redeemExistingDeviceKeyWithPassword(password, expectedUserId) {
+export async function redeemExistingDeviceKeyWithPassword(password, expectedUserId, expectedEmail) {
   requireValue(password, 'Enter your cloud password.');
   requireValue(expectedUserId, 'The local cloud account identity is missing.');
+  const normalizedEmail = normalizeEmail(expectedEmail);
+  requireValue(normalizedEmail, 'The local cloud email is unavailable.');
 
   const client = getSupabaseClient();
-  const current = unwrap(await client.auth.getUser()).user;
-
-  requireValue(current?.email, 'The signed-in cloud email is unavailable.');
-  requireValue(isEmailVerified(current), 'Verify your cloud email before recovering this device key.');
-  if (current.id !== expectedUserId) {
-    throw new Error('The signed-in cloud account does not match this device. Local data was not changed.');
-  }
-
+  // Authenticate directly with the supplied password. This also works when
+  // the previous cloud session expired or was revoked after a password change.
   const signedIn = unwrap(await client.auth.signInWithPassword({
-    email: current.email,
+    email: normalizedEmail,
     password
   }));
 
-  if (!signedIn.user || signedIn.user.id !== expectedUserId || !isEmailVerified(signedIn.user)) {
-    throw new Error('Cloud password authentication did not match this device account.');
+  if (
+    !signedIn.user
+    || signedIn.user.id !== expectedUserId
+    || normalizeEmail(signedIn.user.email) !== normalizedEmail
+    || !isEmailVerified(signedIn.user)
+  ) {
+    throw new Error('Cloud password authentication did not match this verified device account.');
   }
 
   const accessToken = signedIn.session?.access_token;
