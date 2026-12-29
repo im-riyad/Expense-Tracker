@@ -21,7 +21,8 @@ import {
   changeDataKeyPin,
   hasLocalDataKey,
   createRecoveryEnvelope,
-  restoreDataKeyFromRecovery
+  restoreDataKeyFromRecovery,
+  unlockDataKeyWithBiometric
 } from './key-manager.js';
 
 import {
@@ -1800,13 +1801,29 @@ export function setupAuth() {
 
   /* ---------- biometric unlock ---------- */
 
-  $('#bioBtn').addEventListener('click', () => {
-    setMessage(
-      '#lkMsg',
-      'Biometric key protection is not yet configured. Use your PIN instead.'
-    );
+  $('#bioBtn').addEventListener('click', async () => {
+    if (state.busy || !state.auth?.bio) return;
 
-    setPinMode(true);
+    state.busy = true;
+    $('#bioBtn').disabled = true;
+    setMessage('#lkMsg', 'Waiting for device authentication…');
+
+    try {
+      state.encryptionKey = await unlockDataKeyWithBiometric();
+      await unlock();
+    } catch (error) {
+      state.encryptionKey = null;
+      state.items = [];
+      clearActiveDataKey();
+
+      setMessage(
+        '#lkMsg',
+        error?.message || 'Biometric authentication failed. You can use your PIN.'
+      );
+    } finally {
+      state.busy = false;
+      $('#bioBtn').disabled = false;
+    }
   });
 
   $('#modeBtn').addEventListener('click', () => {
