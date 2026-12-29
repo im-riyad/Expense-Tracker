@@ -20,18 +20,6 @@ function toMillis(value, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function compareRecords(a, b) {
-  const revisionA = Number(a.revision) || 1;
-  const revisionB = Number(b.revision) || 1;
-  if (revisionA !== revisionB) return revisionA - revisionB;
-
-  const updatedA = toMillis(a.updatedAt);
-  const updatedB = toMillis(b.updatedAt);
-  if (updatedA !== updatedB) return updatedA - updatedB;
-
-  return 0;
-}
-
 function validatePayload(payload, nonce) {
   if (
     !payload ||
@@ -53,6 +41,8 @@ async function decodeCloudRecord(row, localUserId, cloudUserId, key) {
     row.format_version !== 1 ||
     !Number.isInteger(Number(row.revision)) ||
     Number(row.revision) < 1 ||
+    !Number.isInteger(Number(row.server_revision)) ||
+    Number(row.server_revision) < 1 ||
     typeof row.ciphertext !== 'string' ||
     typeof row.nonce !== 'string'
   ) {
@@ -75,11 +65,7 @@ async function decodeCloudRecord(row, localUserId, cloudUserId, key) {
     transactionAAD(cloudUserId, row.record_id)
   );
 
-  if (
-    !financialData ||
-    typeof financialData !== 'object' ||
-    Array.isArray(financialData)
-  ) {
+  if (!financialData || typeof financialData !== 'object' || Array.isArray(financialData)) {
     throw new Error('A cloud transaction could not be decrypted safely.');
   }
 
@@ -96,48 +82,14 @@ async function decodeCloudRecord(row, localUserId, cloudUserId, key) {
     updatedAt: updatedAt || createdAt,
     deletedAt,
     revision: Number(row.revision),
+    serverRevision: Number(row.server_revision),
+    serverUpdatedAt: toMillis(row.server_updated_at),
+    syncPending: false,
+    syncConflict: null,
     encrypted: true,
     encryptionVersion: 1,
     payload
   };
-}
-
-async function commitRemoteWinners(localUserId, originalRecords, winners) {
-  if (!winners.length) return;
-
-  const db = await openDatabase();
-  const transaction = db.transaction(STORE, 'readwrite');
-  const completion = transactionDone(transaction);
-  const store = transaction.objectStore(STORE);
-  const request = store.index('userId').getAll(localUserId);
-
-  request.onsuccess = () => {
-    try {
-      const current = request.result;
-      if (current.length !== originalRecords.length) {
-        throw new Error('Local transactions changed during cloud sync. No downloaded records were committed; synchronization will retry.');
-      }
-
-      const originalById = new Map(originalRecords.map(record => [record.id, record]));
-      for (const record of current) {
-        const original = originalById.get(record.id);
-        if (!original || JSON.stringify(record) !== JSON.stringify(original)) {
-          throw new Error('A local transaction changed during cloud sync. No downloaded records were committed; synchronization will retry.');
-        }
-      }
-
-      for (const winner of winners) store.put(winner);
-    } catch (error) {
-      try { transaction.abort(); } catch {}
-      console.warn('Cloud sync local commit rejected:', error);
-    }
-  };
-
-  request.onerror = () => {
-    try { transaction.abort(); } catch {}
-  };
-
-  await completion;
 }
 
 function encodeLocalRecord(record, cloudUserId) {
@@ -161,23 +113,73 @@ function encodeLocalRecord(record, cloudUserId) {
     nonce: record.payload.iv,
     format_version: 1,
     revision: Number(record.revision) || 1,
-    created_at: new Date(toMillis(record.createdAt, record.ts)).toISOString(),
-    updated_at: new Date(toMillis(record.updatedAt, record.ts)).toISOString(),
     deleted_at: record.deletedAt == null
       ? null
-      : new Date(toMillis(record.deletedAt)).toISOString()
+      : new Date(toMillis(record.deletedAt)).toISOString(),
+    expected_server_revision: Number.isInteger(Number(record.serverRevision))
+      ? Number(record.serverRevision)
+      : 0
   };
 }
 
-let activeSyncPromise = null;
-let activeSyncUserId = null;
+async function replaceLocalRecords(localUserId, originalRecords, replacements) {
+  if (!replacements.length) return;
 
-/*
- * Pull and authenticate the complete encrypted account history, reconcile
- * by revision then update timestamp, commit remote winners locally, and
- * upload the resulting encrypted snapshot. No financial fields leave the
- * browser in plaintext.
- */
+  const db = await openDatabase();
+  const transaction = db.transaction(STORE, 'readwrite');
+  const completion = transactionDone(transaction);
+  const store = transaction.objectStore(STORE);
+  const request = store.index('userId').getAll(localUserId);
+
+  request.onsuccess = () => {
+    try {
+      const current = request.result;
+      if (current.length !== originalRecords.length) {
+        throw new Error('Local transactions changed during cloud sync. No local changes were committed; synchronization will retry.');
+      }
+
+      const originalById = new Map(originalRecords.map(record => [record.id, record]));
+      for (const record of current) {
+        const original = originalById.get(record.id);
+        if (!original || JSON.stringify(record) !== JSON.stringify(original)) {
+          throw new Error('A local transaction changed during cloud sync. No local changes were committed; synchronization will retry.');
+        }
+      }
+
+      for (const record of replacements) store.put(record);
+    } catch (error) {
+      try { transaction.abort(); } catch {}
+      console.warn('Cloud sync local commit rejected:', error);
+    }
+  };
+
+  request.onerror = () => {
+    try { transaction.abort(); } catch {}
+  };
+
+  await completion;
+}
+
+async function fetchRemoteRows(client, cloudUserId) {
+  const rows = [];
+  const pageSize = 500;
+
+  for (let offset = 0; ; offset += pageSize) {
+    const result = await client
+      .from('encrypted_records')
+      .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at,server_revision,server_updated_at')
+      .eq('user_id', cloudUserId)
+      .order('record_id', { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    if (result.error) throw new Error(result.error.message);
+    rows.push(...(result.data || []));
+    if (!result.data || result.data.length < pageSize) break;
+  }
+
+  return rows;
+}
+
 async function performSync(cloudUserId) {
   if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
     throw new Error('A verified cloud account is required for synchronization.');
@@ -186,113 +188,182 @@ async function performSync(cloudUserId) {
   const client = getSupabaseClient();
   const sessionResult = await client.auth.getUser();
   if (sessionResult.error) throw new Error(sessionResult.error.message);
-
   if (sessionResult.data.user?.id !== cloudUserId) {
     throw new Error('The active cloud account changed. Synchronization was stopped.');
   }
 
   const localUserId = await getLocalUserId();
   const key = getActiveDataKey();
-
-  const remoteRows = [];
-  const pageSize = 500;
-
-  for (let offset = 0; ; offset += pageSize) {
-    const remoteResult = await client
-      .from('encrypted_records')
-      .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at')
-      .eq('user_id', cloudUserId)
-      .order('record_id', { ascending: true })
-      .range(offset, offset + pageSize - 1);
-
-    if (remoteResult.error) {
-      throw new Error(remoteResult.error.message);
-    }
-
-    remoteRows.push(...(remoteResult.data || []));
-    if (!remoteResult.data || remoteResult.data.length < pageSize) break;
-  }
-
   const localRecords = await getAllByIndex(STORE, 'userId', localUserId);
   const localById = new Map(localRecords.map(record => [record.id, record]));
-  const mergedById = new Map(localById);
+  const remoteRows = await fetchRemoteRows(client, cloudUserId);
+  const remoteById = new Map();
 
   for (const row of remoteRows) {
-    const remoteRecord = await decodeCloudRecord(
-      row,
-      localUserId,
-      cloudUserId,
-      key
-    );
-    const localRecord = mergedById.get(remoteRecord.id);
-
-    if (!localRecord || compareRecords(remoteRecord, localRecord) > 0) {
-      mergedById.set(remoteRecord.id, remoteRecord);
-    } else if (localRecord.cryptoUserId !== cloudUserId) {
-      throw new Error('A local transaction belongs to another cloud identity. Sync stopped safely.');
-    } else if (
-      compareRecords(remoteRecord, localRecord) === 0 &&
-      JSON.stringify(remoteRecord.payload) !== JSON.stringify(localRecord.payload)
-    ) {
-      throw new Error('A transaction has conflicting edits with the same revision. No records were overwritten; please keep both devices online and retry.');
-    }
+    const decoded = await decodeCloudRecord(row, localUserId, cloudUserId, key);
+    remoteById.set(decoded.id, decoded);
   }
 
-  const mergedRecords = Array.from(mergedById.values());
+  const replacements = [];
+  const uploadCandidates = [];
+  let conflicts = 0;
+  let downloaded = 0;
 
-  // Validate every local winner with authenticated decryption before any write.
-  for (const record of mergedRecords) {
+  // A clean local snapshot is never uploaded over a cloud record. The
+  // server's revision is authoritative, including after a long offline period.
+  for (const local of localRecords) {
     if (
-      record.userId !== localUserId ||
-      record.cryptoUserId !== cloudUserId ||
-      record.encrypted !== true ||
-      record.encryptionVersion !== 1
+      local.cryptoUserId !== cloudUserId ||
+      local.encrypted !== true ||
+      local.encryptionVersion !== 1
     ) {
-      throw new Error('A local transaction failed sync validation. No records were changed.');
+      throw new Error('A local transaction belongs to another cloud identity or has invalid encryption. Sync stopped safely.');
     }
 
-    await decryptData(
-      record.payload,
-      key,
-      true,
-      transactionAAD(cloudUserId, record.id)
-    );
-  }
+    const remote = remoteById.get(local.id);
 
-  const remoteWinners = mergedRecords.filter(record => {
-    const original = localById.get(record.id);
-    return !original || compareRecords(record, original) > 0;
-  });
-
-  if (remoteWinners.length) {
-    await commitRemoteWinners(localUserId, localRecords, remoteWinners);
-  }
-
-  const rowsToUpload = mergedRecords.map(record =>
-    encodeLocalRecord(record, cloudUserId)
-  );
-
-  const uploadBatchSize = 100;
-
-  for (let offset = 0; offset < rowsToUpload.length; offset += uploadBatchSize) {
-    const batch = rowsToUpload.slice(offset, offset + uploadBatchSize);
-
-    const uploadResult = await client.rpc(
-      'sync_encrypted_records',
-      { p_records: batch }
-    );
-
-    if (uploadResult.error) {
-      throw new Error(uploadResult.error.message);
+    if (local.syncConflict) {
+      continue;
     }
+
+    if (local.syncPending === true) {
+      uploadCandidates.push(local);
+      continue;
+    }
+
+    if (remote) {
+      if (
+        Number(local.serverRevision) !== remote.serverRevision ||
+        JSON.stringify(local.payload) !== JSON.stringify(remote.payload) ||
+        Number(local.revision) !== remote.revision ||
+        toMillis(local.deletedAt) !== toMillis(remote.deletedAt)
+      ) {
+        replacements.push(remote);
+        downloaded++;
+      }
+    } else {
+      // A local record without a cloud counterpart is uploaded as a new
+      // record only when it has not previously been acknowledged by server.
+      if (Number(local.serverRevision) > 0) {
+        throw new Error('A previously synchronized transaction is missing from the cloud. Sync stopped to prevent accidental data loss.');
+      }
+      uploadCandidates.push({ ...local, serverRevision: 0, syncPending: true });
+    }
+  }
+
+  // Include cloud-only transactions and tombstones.
+  for (const [id, remote] of remoteById) {
+    if (!localById.has(id)) {
+      replacements.push(remote);
+      downloaded++;
+    }
+  }
+
+  if (replacements.length) {
+    await replaceLocalRecords(localUserId, localRecords, replacements);
+  }
+
+  let uploaded = 0;
+
+  // One record per RPC: a stale revision can reject only that transaction,
+  // never roll back an unrelated record in the same batch.
+  for (const candidate of uploadCandidates) {
+    const payload = encodeLocalRecord(candidate, cloudUserId);
+    const result = await client.rpc('sync_encrypted_records_v2', {
+      p_records: [payload]
+    });
+
+    if (result.error) {
+      if (result.error.code === '40001') {
+        const latestRows = await client
+          .from('encrypted_records')
+          .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at,server_revision,server_updated_at')
+          .eq('user_id', cloudUserId)
+          .eq('record_id', candidate.id)
+          .limit(1);
+
+        if (latestRows.error) throw new Error(latestRows.error.message);
+        const latest = latestRows.data?.[0];
+        if (!latest) {
+          throw new Error('A transaction sync conflict occurred, but the latest cloud version could not be retrieved. Your local edit remains saved.');
+        }
+
+        const latestDecoded = await decodeCloudRecord(latest, localUserId, cloudUserId, key);
+        const conflictRecord = {
+          ...candidate,
+          syncPending: false,
+          syncConflict: {
+            detectedAt: Date.now(),
+            localRevision: Number(candidate.revision) || 1,
+            cloudServerRevision: latestDecoded.serverRevision,
+            cloudServerUpdatedAt: latestDecoded.serverUpdatedAt,
+            cloudPayload: latestDecoded.payload,
+            cloudRevision: latestDecoded.revision,
+            cloudUpdatedAt: latestDecoded.updatedAt,
+            cloudDeletedAt: latestDecoded.deletedAt
+          }
+        };
+
+        // Keep the local edit intact and store the encrypted cloud snapshot
+        // alongside it. Neither version is silently discarded.
+        const latestLocal = await getAllByIndex(STORE, 'userId', localUserId);
+        const current = latestLocal.find(record => record.id === candidate.id);
+        if (current && JSON.stringify(current) === JSON.stringify(candidate)) {
+          await replaceLocalRecords(
+            localUserId,
+            latestLocal,
+            [conflictRecord]
+          );
+        }
+        conflicts++;
+        continue;
+      }
+
+      throw new Error(result.error.message);
+    }
+
+    const acknowledgement = Array.isArray(result.data) ? result.data[0] : null;
+    if (
+      !acknowledgement ||
+      acknowledgement.record_id !== candidate.id ||
+      !Number.isInteger(Number(acknowledgement.server_revision))
+    ) {
+      throw new Error('The cloud acknowledged an invalid transaction sync response. The local copy was kept for retry.');
+    }
+
+    const acknowledgedRecord = {
+      ...candidate,
+      serverRevision: Number(acknowledgement.server_revision),
+      serverUpdatedAt: toMillis(acknowledgement.server_updated_at),
+      syncPending: false,
+      syncConflict: null
+    };
+
+    const latestLocal = await getAllByIndex(STORE, 'userId', localUserId);
+    const current = latestLocal.find(record => record.id === candidate.id);
+    if (current && JSON.stringify(current) === JSON.stringify(candidate)) {
+      await replaceLocalRecords(localUserId, latestLocal, [acknowledgedRecord]);
+    }
+
+    uploaded++;
+  }
+
+  if (conflicts) {
+    document.dispatchEvent(new CustomEvent('expense-sync-conflict', {
+      detail: { count: conflicts }
+    }));
   }
 
   return {
-    downloaded: remoteWinners.length,
-    uploaded: rowsToUpload.length,
-    total: mergedRecords.length
+    downloaded,
+    uploaded,
+    conflicts,
+    total: localRecords.length + downloaded
   };
 }
+
+let activeSyncPromise = null;
+let activeSyncUserId = null;
 
 export function syncTransactions(cloudUserId) {
   if (activeSyncPromise) {
@@ -300,8 +371,6 @@ export function syncTransactions(cloudUserId) {
       return Promise.reject(new Error('Another cloud account synchronization is already running.'));
     }
 
-    // Queue another pass so local edits made during an active
-    // sync are included rather than silently waiting for next login.
     let queued;
     queued = activeSyncPromise
       .then(() => performSync(cloudUserId))
@@ -329,7 +398,6 @@ export function syncTransactions(cloudUserId) {
   return initial;
 }
 
-/* Retry deferred offline changes when connectivity returns. */
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     const cloudUserId = state.auth?.cloudUserId;
