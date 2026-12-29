@@ -3,6 +3,7 @@
 
 import {
   generateDataKeyMaterial,
+  importDataKey,
   wrapDataKeyWithPin,
   unwrapDataKeyWithPin,
   wrapDataKeyForRecovery
@@ -73,6 +74,43 @@ export async function unlockDataKey(pin) {
 
   } finally {
     result.raw.fill(0);
+  }
+}
+
+/* ---------- restore key from verified cloud recovery ---------- */
+
+export async function restoreDataKeyFromRecovery(
+  encodedDataKey,
+  pin
+) {
+  activeDataKey = null;
+
+  if (await getLocalKeyEnvelope()) {
+    throw new Error(
+      'A local encryption key already exists. Recovery will not replace it.'
+    );
+  }
+
+  if (typeof encodedDataKey !== 'string' || !encodedDataKey) {
+    throw new Error('The recovered encryption key is missing.');
+  }
+
+  const binary = atob(encodedDataKey);
+  const raw = Uint8Array.from(binary, char => char.charCodeAt(0));
+
+  if (raw.length !== 32) {
+    raw.fill(0);
+    throw new Error('The recovered encryption key has an invalid length.');
+  }
+
+  try {
+    const key = await importDataKey(raw);
+    const envelope = await wrapDataKeyWithPin(raw, pin);
+    await createLocalKeyEnvelope(envelope);
+    activeDataKey = key;
+    return key;
+  } finally {
+    raw.fill(0);
   }
 }
 
