@@ -19,11 +19,12 @@ import {
 
 import {
   changePin,
-  lockApp
+  lockApp,
+  requestPinWithKeypad
 } from './auth.js';
 
-import { hashPin } from './crypto.js';
 import { enableBiometricUnlock, disableBiometricUnlock } from './key-manager.js';
+import { hashPin } from './crypto.js';
 
 import {
   signOut as cloudSignOut,
@@ -341,7 +342,7 @@ export function renderSet() {
     <div class="foot">
       ${
         state.bioAvail
-          ? 'Use your device biometric authenticator to unlock ExpenseTracker.'
+          ? 'Uses your browser’s platform authenticator. On Android, Chrome may show a passkey setup prompt; the exact biometric experience is controlled by your browser and device.'
           : 'Biometric authentication is not available on this device.'
       }
     </div>
@@ -518,15 +519,17 @@ export function setupSettings() {
           throw new Error('Local PIN security information is unavailable.');
         }
 
-        const pin = window.prompt('Enter your current device PIN to enable biometric unlock:');
+        const pin = await requestPinWithKeypad({
+          pinLength: state.auth.pinLength || 4,
+          verify: async submittedPin => {
+            const submittedHash = await hashPinForBiometric(submittedPin);
+            return submittedHash === state.auth.hash;
+          }
+        });
+
         if (pin === null) {
           event.target.checked = false;
           return;
-        }
-
-        const submittedHash = await hashPin(pin, state.auth.salt);
-        if (submittedHash !== state.auth.hash) {
-          throw new Error('Incorrect device PIN. Biometric unlock was not enabled.');
         }
 
         await enableBiometricUnlock(pin, state.auth.email);
