@@ -96,6 +96,8 @@ let pendingEmail = '';
 let pendingRecoveryChallenge = new URL(window.location.href).searchParams.get('recovery_challenge');
 let pendingPasswordRecovery = new URL(window.location.href).searchParams.get('password_recovery') === '1';
 let passwordRecoveryAuthorized = false;
+let passwordRecoveryEventPromise = null;
+let resolvePasswordRecoveryEvent = null;
 let authSubscription = null;
 
 /* ---------- helpers ---------- */
@@ -911,9 +913,16 @@ export function setupAuth() {
   pinInitialized = true;
 
   // Only a Supabase-issued password recovery event may open the reset form.
+  // URL code exchange can finish asynchronously after app startup begins.
+  passwordRecoveryEventPromise = new Promise(resolve => {
+    resolvePasswordRecoveryEvent = resolve;
+  });
+
   authSubscription = onAuthStateChange(event => {
     if (event === 'PASSWORD_RECOVERY') {
       passwordRecoveryAuthorized = true;
+      resolvePasswordRecoveryEvent?.(true);
+      resolvePasswordRecoveryEvent = null;
     }
   });
 
@@ -1921,8 +1930,17 @@ export async function initializeAccount() {
     try {
       const session = await getSession();
       const user = session?.user ? await getCurrentUser() : null;
+      if (!passwordRecoveryAuthorized && passwordRecoveryEventPromise) {
+        // Give Supabase time to exchange the PKCE callback code and emit
+        // PASSWORD_RECOVERY before deciding that the link is unauthorized.
+        await Promise.race([
+          passwordRecoveryEventPromise,
+          new Promise(resolve => setTimeout(() => resolve(false), 15000))
+        ]);
+      }
+
       if (!passwordRecoveryAuthorized) {
-        throw new Error('This is not an active password-reset session. Open the latest reset link from your email.');
+        throw new Error('Supabase did not confirm this password-reset link. The link may be expired or its callback could not be verified. Request a new reset email.');
       }
       if (!user || !isEmailVerified(user)) {
         throw new Error('The password-reset link is invalid or expired. Request a new password-reset email.');
