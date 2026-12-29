@@ -1392,11 +1392,16 @@ export function setupAuth() {
           throw emailError;
         }
 
-        await cloudSignOut();
-
+        /*
+         * Keep the current Supabase session and the PKCE verifier
+         * created by signInWithOtp. Signing out here clears the
+         * verifier from Supabase's local auth storage, so the
+         * magic link cannot exchange its authorization code for
+         * a verified session when it returns to this device.
+         */
         setMessage(
           '#siMsg',
-          'A fresh sign-in and recovery link has been requested for your verified email. Open it on this same device to continue. Your existing devices and cloud records are unchanged.'
+          'A recovery link has been sent to your verified email. Keep this browser open and open the link here to continue. Your existing devices and cloud records are unchanged.'
         );
 
         return;
