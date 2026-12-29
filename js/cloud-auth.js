@@ -163,6 +163,19 @@ export async function sendRecoveryEmailLink(email, challenge) {
   }));
 }
 
+export async function cancelRecoveryChallenge(challenge) {
+  requireValue(challenge, 'Recovery challenge is required.');
+  const result = await getSupabaseClient().functions.invoke('encryption-recovery', {
+    body: { action: 'cancel', token: challenge }
+  });
+
+  if (result.error) {
+    throw new Error(result.error.message || 'Could not cancel the unused recovery challenge.');
+  }
+
+  return result.data;
+}
+
 export async function redeemRecoveryChallenge(challenge) {
   requireValue(challenge, 'Recovery challenge is required.');
   return unwrap(await getSupabaseClient().functions.invoke('encryption-recovery', {
