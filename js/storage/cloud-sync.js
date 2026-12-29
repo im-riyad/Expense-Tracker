@@ -232,12 +232,48 @@ async function performSync(cloudUserId) {
     }
 
     if (remote) {
-      if (
+      const payloadMatches =
+        JSON.stringify(local.payload) === JSON.stringify(remote.payload) &&
+        Number(local.revision) === remote.revision &&
+        toMillis(local.deletedAt) === toMillis(remote.deletedAt);
+
+      const hasServerBaseline =
+        Number.isInteger(Number(local.serverRevision)) &&
+        Number(local.serverRevision) >= 1;
+
+      if (!hasServerBaseline) {
+        if (payloadMatches) {
+          // One-time adoption of the server revision for records created
+          // before this protocol. Exact ciphertext equality proves no
+          // outstanding local edit needs to be uploaded.
+          replacements.push(remote);
+          downloaded++;
+        } else {
+          // Older clients did not track pending state. If the local and
+          // cloud snapshots differ, preserve both instead of guessing which
+          // copy was edited most recently using an unreliable device clock.
+          replacements.push({
+            ...local,
+            syncPending: false,
+            syncConflict: {
+              detectedAt: Date.now(),
+              localRevision: Number(local.revision) || 1,
+              cloudServerRevision: remote.serverRevision,
+              cloudServerUpdatedAt: remote.serverUpdatedAt,
+              cloudPayload: remote.payload,
+              cloudRevision: remote.revision,
+              cloudUpdatedAt: remote.updatedAt,
+              cloudDeletedAt: remote.deletedAt
+            }
+          });
+          conflicts++;
+        }
+      } else if (
         Number(local.serverRevision) !== remote.serverRevision ||
-        JSON.stringify(local.payload) !== JSON.stringify(remote.payload) ||
-        Number(local.revision) !== remote.revision ||
-        toMillis(local.deletedAt) !== toMillis(remote.deletedAt)
+        !payloadMatches
       ) {
+        // A record with an acknowledged baseline and no pending local edit
+        // always adopts the server-authoritative version.
         replacements.push(remote);
         downloaded++;
       }
