@@ -145,6 +145,55 @@ function clearPendingSetup() {
   } catch {}
 }
 
+
+/*
+ * Permanently discard a legacy/test account on this device.
+ * This is called only after cloud identity checks prove that
+ * the account is unverified or lacks the required recovery
+ * envelope. All app-owned IndexedDB stores and local keys
+ * are cleared atomically before the app returns to registration.
+ */
+async function discardLegacyAccount(reason) {
+  const storeNames = Object.values(STORES);
+  const db = await openDatabase();
+
+  for (const storeName of storeNames) {
+    if (!db.objectStoreNames.contains(storeName)) {
+      throw new Error(`Required database store is missing: ${storeName}`);
+    }
+  }
+
+  const transaction = db.transaction(storeNames, 'readwrite');
+  const completion = transactionDone(transaction);
+
+  for (const storeName of storeNames) {
+    transaction.objectStore(storeName).clear();
+  }
+
+  await completion;
+
+  for (const key of [
+    'xt_auth',
+    'xt_data',
+    'xt_prefs',
+    PENDING_SETUP_KEY
+  ]) {
+    localStorage.removeItem(key);
+  }
+
+  localStorage.setItem('xt_force_registration', '1');
+
+  state.auth = null;
+  state.items = [];
+  state.encryptionKey = null;
+  state.unlocked = false;
+  clearActiveDataKey();
+
+  console.warn('Legacy ExpenseTracker account discarded:', reason);
+
+  window.location.reload();
+}
+
 /* ---------- local data verification ---------- */
 
 async function hasExistingLocalData() {
@@ -1140,13 +1189,32 @@ export function setupAuth() {
       const user = result.user;
 
       if (!user || !isEmailVerified(user)) {
-        showVerification(email);
+        if (
+          state.auth?.cloudUserId
+          && String(state.auth.email || '').toLowerCase() === email
+        ) {
+          await cloudSignOut();
+          await discardLegacyAccount('Cloud account is not email-verified.');
+          return;
+        }
+
+        await cloudSignOut();
+
+        show('setup');
 
         setMessage(
-          '#verificationMsg',
-          'Email verification is required before accessing ExpenseTracker.'
+          '#suMsg',
+          'This account has not completed mandatory email verification. It cannot access ExpenseTracker. Start a new registration.'
         );
 
+        return;
+      }
+
+      const recoveryReady = await hasRecoveryEnvelope(user.id);
+
+      if (!recoveryReady) {
+        await cloudSignOut();
+        await discardLegacyAccount('Required recovery envelope is missing.');
         return;
       }
 
@@ -1444,19 +1512,13 @@ export function setupAutoLock() {
 /* ---------- account initialization ---------- */
 
 export async function initializeAccount() {
-  if (isLegacyPinHash()) {
-    show('signIn');
-
+  if (localStorage.getItem('xt_force_registration') === '1') {
+    localStorage.removeItem('xt_force_registration');
+    show('setup');
     setMessage(
-      '#siMsg',
-      'This local account uses an older security format. Its data has been preserved. A safe credential migration is required before PIN unlock can continue.'
+      '#suMsg',
+      'Legacy test account data has been cleared. Create a new account or sign in with an account that completed verified registration.'
     );
-
-    return;
-  }
-
-  if (state.auth?.hash) {
-    showLock();
     return;
   }
 
@@ -1488,14 +1550,50 @@ export async function initializeAccount() {
     return;
   }
 
-  if (await hasExistingLocalData()) {
-    show('signIn');
+  if (state.auth?.cloudUserId) {
+    try {
+      const user = await getCurrentUser();
 
-    setMessage(
-      '#siMsg',
-      'Local financial data exists, but local security credentials are unavailable. Recovery is required. Existing data has not been deleted.'
-    );
+      if (!user) {
+        show('signIn');
+        setMessage(
+          '#siMsg',
+          'Sign in to verify this cloud account before opening ExpenseTracker.'
+        );
+        return;
+      }
 
+      if (
+        user.id !== state.auth.cloudUserId
+        || !isEmailVerified(user)
+      ) {
+        await cloudSignOut();
+        await discardLegacyAccount('Existing local account is not linked to a matching verified cloud identity.');
+        return;
+      }
+
+      if (!(await hasRecoveryEnvelope(user.id))) {
+        await cloudSignOut();
+        await discardLegacyAccount('Existing cloud account has no required recovery envelope.');
+        return;
+      }
+
+      showLock();
+      return;
+
+    } catch (error) {
+      console.error('Could not validate existing cloud account:', error);
+      show('signIn');
+      setMessage(
+        '#siMsg',
+        'Could not verify your cloud account right now. Connect to the internet and sign in again. No local data was deleted.'
+      );
+      return;
+    }
+  }
+
+  if (state.auth?.hash || await hasExistingLocalData()) {
+    await discardLegacyAccount('Local account predates mandatory cloud verification.');
     return;
   }
 
