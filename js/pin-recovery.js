@@ -177,6 +177,7 @@ export function setupPinRecovery() {
     saveButton.disabled = true;
     const previousAuth = state.auth;
     let previousEnvelope = null;
+    let recoveryCommitted = false;
 
     try {
       const salt = b64(rnd(16));
@@ -200,13 +201,20 @@ export function setupPinRecovery() {
       close();
       message($('#lkMsg'), '');
       await unlock();
+      recoveryCommitted = true;
     } catch (error) {
-      if (previousEnvelope && state.auth === previousAuth) {
+      if (previousEnvelope && !recoveryCommitted) {
         try {
           await replaceLocalKeyEnvelope(previousEnvelope);
+          state.auth = previousAuth;
+          saveAuth();
           clearActiveDataKey();
+          state.encryptionKey = null;
+          state.unlocked = false;
         } catch (rollbackError) {
           console.error('PIN recovery rollback failed:', rollbackError);
+          message(pinMsg, 'PIN recovery failed and automatic rollback needs attention. Do not close this browser or clear its data. ' + (rollbackError.message || ''));
+          return;
         }
       }
       message(pinMsg, error.message || 'Could not reset the device PIN. Existing financial records were not changed.');
