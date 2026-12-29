@@ -1300,9 +1300,31 @@ export function setupAuth() {
       showLock();
 
     } catch (error) {
+      const message = String(error?.message || '');
+
+      /*
+       * Supabase rejects unverified users before returning
+       * a user object. If this is the same legacy cloud identity
+       * already linked to this device, retire its local test data.
+       * Other sign-in failures (wrong password, network, etc.)
+       * must never trigger local deletion.
+       */
+      if (
+        /email not confirmed|email_not_confirmed|email is not confirmed/i.test(message)
+        && state.auth?.cloudUserId
+        && String(state.auth.email || '').toLowerCase() === email
+      ) {
+        try {
+          await cloudSignOut();
+        } catch {}
+
+        await discardLegacyAccount('Supabase rejected the linked legacy account because its email is not verified.');
+        return;
+      }
+
       setMessage(
         '#siMsg',
-        error.message || 'Sign-in failed.'
+        message || 'Sign-in failed.'
       );
 
     } finally {
