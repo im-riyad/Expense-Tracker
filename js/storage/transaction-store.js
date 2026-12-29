@@ -66,6 +66,7 @@ function splitTransaction(record) {
     revision,
     serverRevision,
     syncPending,
+    syncConflict,
     encrypted,
     encryptionVersion,
     payload,
@@ -83,7 +84,8 @@ function splitTransaction(record) {
       deletedAt: deletedAt ?? null,
       revision: revision ?? 1,
       serverRevision: Number.isInteger(Number(serverRevision)) ? Number(serverRevision) : null,
-      syncPending: syncPending === true
+      syncPending: syncPending === true,
+      syncConflict: syncConflict ?? null
     },
     financialData
   };
@@ -152,6 +154,7 @@ async function decryptTransaction(record, key) {
     revision: record.revision ?? 1,
     serverRevision: Number.isInteger(Number(record.serverRevision)) ? Number(record.serverRevision) : null,
     syncPending: record.syncPending === true,
+    syncConflict: record.syncConflict ?? null,
     ...financialData
   };
 }
