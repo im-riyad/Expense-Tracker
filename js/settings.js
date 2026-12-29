@@ -13,6 +13,7 @@ import {
 import {
   toast,
   ask,
+  show,
   CANCEL
 } from './ui.js';
 
