@@ -26,7 +26,14 @@ import {
   bioRegister
 } from './crypto.js';
 
-import {\n  signOut as cloudSignOut,\n  getAccountProfile,\n  ensureAccountProfile,\n  updateAccountName,\n  getCurrentUser,\n  isEmailVerified\n} from './cloud-auth.js';
+import {
+  signOut as cloudSignOut,
+  getAccountProfile,
+  ensureAccountProfile,
+  updateAccountName,
+  getCurrentUser,
+  isEmailVerified
+} from './cloud-auth.js';
 import { clearActiveDataKey } from './key-manager.js';
 
 /* ---------- connected backup functions ---------- */
@@ -50,7 +57,9 @@ export function configureSettings({
 
 /* ---------- profile editing state ---------- */
 
-let profileEditing = false;\nlet accountNameEditing = false;\nlet accountProfileLoading = false;
+let profileEditing = false;
+let accountNameEditing = false;
+let accountProfileLoading = false;
 
 /* ---------- settings rendering ---------- */
 
