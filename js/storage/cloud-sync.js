@@ -5,8 +5,8 @@ import { decryptData } from '../crypto.js';
 import { getActiveDataKey } from '../key-manager.js';
 import { state } from '../core.js';
 import { getLocalUserId, initializeTransactionStore } from './transaction-store.js';
-import { getAllByIndex, bulkPut } from './repositories.js';
-import { STORES } from './database.js';
+import { getAllByIndex } from './repositories.js';
+import { STORES, openDatabase, transactionDone } from './database.js';
 
 const STORE = STORES.TRANSACTIONS;
 
@@ -100,6 +100,44 @@ async function decodeCloudRecord(row, localUserId, cloudUserId, key) {
     encryptionVersion: 1,
     payload
   };
+}
+
+async function commitRemoteWinners(localUserId, originalRecords, winners) {
+  if (!winners.length) return;
+
+  const db = await openDatabase();
+  const transaction = db.transaction(STORE, 'readwrite');
+  const completion = transactionDone(transaction);
+  const store = transaction.objectStore(STORE);
+  const request = store.index('userId').getAll(localUserId);
+
+  request.onsuccess = () => {
+    try {
+      const current = request.result;
+      if (current.length !== originalRecords.length) {
+        throw new Error('Local transactions changed during cloud sync. No downloaded records were committed; synchronization will retry.');
+      }
+
+      const originalById = new Map(originalRecords.map(record => [record.id, record]));
+      for (const record of current) {
+        const original = originalById.get(record.id);
+        if (!original || JSON.stringify(record) !== JSON.stringify(original)) {
+          throw new Error('A local transaction changed during cloud sync. No downloaded records were committed; synchronization will retry.');
+        }
+      }
+
+      for (const winner of winners) store.put(winner);
+    } catch (error) {
+      try { transaction.abort(); } catch {}
+      console.warn('Cloud sync local commit rejected:', error);
+    }
+  };
+
+  request.onerror = () => {
+    try { transaction.abort(); } catch {}
+  };
+
+  await completion;
 }
 
 function encodeLocalRecord(record, cloudUserId) {
@@ -227,7 +265,7 @@ async function performSync(cloudUserId) {
   });
 
   if (remoteWinners.length) {
-    await bulkPut(STORE, remoteWinners);
+    await commitRemoteWinners(localUserId, localRecords, remoteWinners);
   }
 
   const rowsToUpload = mergedRecords.map(record =>
