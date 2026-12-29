@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'expensetracker-v37';
+const CACHE_NAME = 'expensetracker-v38';
 
 const LEGACY_CACHE_NAMES = [
   'expense-v7',
@@ -83,23 +83,29 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.open(CACHE_NAME).then(async cache => {
-      const cached = await cache.match(request, {
-        ignoreSearch: true
-      });
-
-      if (cached) return cached;
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
 
       try {
         const response = await fetch(request);
 
         if (response.ok) {
-          await cache.put(request, response.clone());
+          try {
+            await cache.put(request, response.clone());
+          } catch {
+            // A cache write failure must not block a successful network response.
+          }
         }
 
         return response;
 
       } catch {
+        const cached = await cache.match(request, {
+          ignoreSearch: true
+        });
+
+        if (cached) return cached;
+
         if (request.mode === 'navigate') {
           return cache.match('./index.html');
         }
@@ -109,6 +115,6 @@ self.addEventListener('fetch', event => {
           statusText: 'Service Unavailable'
         });
       }
-    })
+    })()
   );
 });
