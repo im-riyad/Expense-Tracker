@@ -32,9 +32,9 @@ function base64ToBytes(value: string): Uint8Array {
 
 function pemToBytes(pem: string): Uint8Array {
   const normalized = pem.replace(/\\n/g, "\n").trim();
-  const match = normalized.match(/-----BEGIN PRIVATE KEY-----([\\s\\S]+?)-----END PRIVATE KEY-----/);
+  const match = normalized.match(/-----BEGIN PRIVATE KEY-----([\s\S]+?)-----END PRIVATE KEY-----/);
   if (!match) throw new Error("Recovery private key must be an unencrypted PKCS#8 PEM.");
-  return base64ToBytes(match[1].replace(/\\s/g, ""));
+  return base64ToBytes(match[1].replace(/\s/g, ""));
 }
 
 async function sha256Hex(value: string): Promise<string> {
@@ -49,7 +49,7 @@ function randomToken(): string {
 
 async function getAuthenticatedUser(request: Request) {
   const authorization = request.headers.get("Authorization") || "";
-  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) throw new Error("A signed-in cloud session is required.");
   const { data, error } = await admin.auth.getUser(match[1]);
   if (error || !data.user) throw new Error("The cloud session is invalid or expired.");
