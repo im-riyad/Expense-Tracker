@@ -1197,8 +1197,15 @@ export function setupAuth() {
       clearActiveDataKey();
       state.encryptionKey = null;
 
-      message.textContent =
-        error.message || 'Could not create your account.';
+      // Keep the original failure visible during registration diagnosis.
+      console.error('ExpenseTracker registration failed:', error);
+
+      const diagnosticMessage =
+        typeof error?.message === 'string' && error.message.trim()
+          ? error.message.trim()
+          : `Registration failed (${error?.name || 'unknown error'}). Open DevTools Console and share the "ExpenseTracker registration failed" entry.`;
+
+      message.textContent = diagnosticMessage;
 
     } finally {
       state.busy = false;
