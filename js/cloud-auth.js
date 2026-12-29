@@ -217,6 +217,69 @@ export async function redeemRecoveryChallenge(challenge) {
   return payload;
 }
 
+/* ---------- existing-device forgotten-PIN recovery ---------- */
+
+export async function redeemExistingDeviceKeyWithPassword(password, expectedUserId) {
+  requireValue(password, 'Enter your cloud password.');
+  requireValue(expectedUserId, 'The local cloud account identity is missing.');
+
+  const client = getSupabaseClient();
+  const current = unwrap(await client.auth.getUser()).user;
+
+  requireValue(current?.email, 'The signed-in cloud email is unavailable.');
+  requireValue(isEmailVerified(current), 'Verify your cloud email before recovering this device key.');
+  if (current.id !== expectedUserId) {
+    throw new Error('The signed-in cloud account does not match this device. Local data was not changed.');
+  }
+
+  const signedIn = unwrap(await client.auth.signInWithPassword({
+    email: current.email,
+    password
+  }));
+
+  if (!signedIn.user || signedIn.user.id !== expectedUserId || !isEmailVerified(signedIn.user)) {
+    throw new Error('Cloud password authentication did not match this device account.');
+  }
+
+  const accessToken = signedIn.session?.access_token;
+  requireValue(accessToken, 'Cloud password authentication did not create an active session.');
+
+  const response = await fetch(
+    'https://ybaqmyftietojhyecdos.supabase.co/functions/v1/encryption-recovery',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': 'sb_publishable_W1vw2wMmuLlbe2AYJpBWKg_BbnSdNR2',
+        'Authorization': `Bearer ${accessToken}`
+      },
+      body: JSON.stringify({ action: 'redeem_password' })
+    }
+  );
+
+  const responseText = await response.text();
+  let payload = null;
+  try {
+    payload = responseText ? JSON.parse(responseText) : null;
+  } catch {
+    throw new Error(`Recovery service returned an unreadable response (HTTP ${response.status}).`);
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      typeof payload?.error === 'string' && payload.error.trim()
+        ? payload.error.trim()
+        : `Recovery service rejected the request (HTTP ${response.status}).`
+    );
+  }
+
+  if (payload?.ok !== true || typeof payload.dataKey !== 'string' || payload.keyVersion !== 1) {
+    throw new Error('The recovery service returned an unsupported encryption key.');
+  }
+
+  return payload;
+}
+
 /* ---------- account registration ---------- */
 
 export async function signUp({ email, password }) {
