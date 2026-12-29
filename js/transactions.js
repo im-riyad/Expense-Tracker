@@ -47,6 +47,22 @@ export function configureTransactionViews({
 let savingTransaction = false;
 let deletingTransaction = false;
 
+export async function resolveSyncConflict(transactionId, resolution) {
+  const { resolveTransactionConflict } = await import('./storage/transaction-store.js');
+  await resolveTransactionConflict(transactionId, resolution);
+
+  const cloudUserId = state.auth?.cloudUserId;
+  if (resolution === 'keep-local' && cloudUserId && state.unlocked) {
+    await syncTransactions(cloudUserId);
+  }
+
+  if (cloudUserId && state.unlocked) {
+    const storage = await initializeTransactionStore(cloudUserId);
+    state.items = storage.transactions;
+    document.dispatchEvent(new CustomEvent('expense-data-changed'));
+  }
+}
+
 function syncAfterLocalChange() {
   const cloudUserId = state.auth?.cloudUserId;
   if (!cloudUserId) return;
