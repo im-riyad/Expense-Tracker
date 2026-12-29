@@ -13,6 +13,8 @@ import {
   migrateLegacyTransactions
 } from './js/storage/migration.js';
 
+import { initializeTransactionStore } from './js/storage/transaction-store.js';
+
 /* ---------- UI ---------- */
 
 import {
@@ -121,6 +123,19 @@ function configureModules() {
 document.addEventListener('expense-sync-conflict', event => {
   const count = Number(event.detail?.count) || 1;
   toast(`${count} transaction ${count === 1 ? 'has' : 'have'} a sync conflict. Review it in History.`);
+
+  const cloudUserId = state.auth?.cloudUserId;
+  if (!state.unlocked || !cloudUserId) return;
+
+  void initializeTransactionStore(cloudUserId)
+    .then(storage => {
+      if (!state.unlocked || state.auth?.cloudUserId !== cloudUserId) return;
+      state.items = storage.transactions;
+      document.dispatchEvent(new CustomEvent('expense-data-changed'));
+    })
+    .catch(error => {
+      console.warn('Could not refresh transaction conflict details:', error);
+    });
 });
 
 document.addEventListener('expense-data-changed', () => {
