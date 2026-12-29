@@ -1382,6 +1382,20 @@ export function setupAuth() {
         return;
       }
 
+      /*
+       * Backfill the cloud account profile from the original device's
+       * saved account name. A new device never supplies this value.
+       */
+      if (
+        state.auth?.cloudUserId === user.id
+        && (state.auth.accountName || state.auth.name)
+      ) {
+        await ensureAccountProfile(
+          user.id,
+          state.auth.accountName || state.auth.name
+        );
+      }
+
       if (!state.auth?.hash) {
         /*
          * A fresh browser has no local PIN envelope. Require a
