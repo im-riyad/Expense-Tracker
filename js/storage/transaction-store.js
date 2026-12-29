@@ -633,3 +633,65 @@ export async function softDeleteTransaction(
 
   return deleted;
 }
+
+/* ---------- explicit sync conflict resolution ---------- */
+
+export async function resolveTransactionConflict(transactionId, resolution) {
+  if (!['keep-local', 'use-cloud'].includes(resolution)) {
+    throw new Error('Choose which transaction version to keep.');
+  }
+
+  const userId = await getLocalUserId();
+  const key = getActiveDataKey();
+  const existing = await get(STORE, transactionId);
+
+  if (!existing || existing.userId !== userId || !existing.syncConflict) {
+    throw new Error('This transaction has no pending sync conflict.');
+  }
+
+  const conflict = existing.syncConflict;
+
+  if (
+    !Number.isInteger(Number(conflict.cloudServerRevision)) ||
+    Number(conflict.cloudServerRevision) < 1 ||
+    !conflict.cloudPayload
+  ) {
+    throw new Error('The saved cloud conflict version is incomplete. No data was changed.');
+  }
+
+  let resolved;
+
+  if (resolution === 'keep-local') {
+    const decrypted = await decryptTransaction(existing, key);
+
+    resolved = await encryptTransaction({
+      ...decrypted,
+      serverRevision: Number(conflict.cloudServerRevision),
+      syncPending: true,
+      syncConflict: null
+    }, key);
+  } else {
+    validateTransaction(
+      await decryptData(
+        conflict.cloudPayload,
+        key,
+        true,
+        transactionAAD(existing.cryptoUserId || existing.userId, existing.id)
+      )
+    );
+
+    resolved = {
+      ...existing,
+      revision: Number(conflict.cloudRevision),
+      updatedAt: Number(conflict.cloudUpdatedAt) || existing.updatedAt,
+      deletedAt: conflict.cloudDeletedAt ?? null,
+      serverRevision: Number(conflict.cloudServerRevision),
+      syncPending: false,
+      syncConflict: null,
+      payload: conflict.cloudPayload
+    };
+  }
+
+  await put(STORE, resolved);
+  return true;
+}
