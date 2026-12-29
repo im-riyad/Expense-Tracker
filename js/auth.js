@@ -637,6 +637,146 @@ function buildPad(element, keys) {
   }).join('');
 }
 
+/* ---------- secure in-app PIN keypad prompt ---------- */
+
+export function requestPinWithKeypad({
+  pinLength = 4,
+  verify
+} = {}) {
+  const length = Number(pinLength) === 6 ? 6 : 4;
+  if (typeof verify !== 'function') {
+    throw new Error('PIN verification is unavailable.');
+  }
+
+  return new Promise(resolve => {
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('aria-labelledby', 'securePinTitle');
+    dialog.style.cssText = [
+      'width:min(calc(100% - 40px),340px)',
+      'max-width:340px',
+      'padding:24px 20px',
+      'border:1px solid var(--sep)',
+      'border-radius:20px',
+      'background:var(--card)',
+      'color:var(--text)',
+      'box-shadow:0 20px 60px rgba(0,0,0,.28)'
+    ].join(';');
+
+    dialog.innerHTML = `
+      <div style="text-align:center">
+        <h3 id="securePinTitle" style="margin:0 0 8px;font-size:19px">
+          Verify your device PIN
+        </h3>
+        <p style="margin:0 0 20px;color:var(--muted);font-size:13px">
+          Enter your current ${length}-digit PIN to continue.
+        </p>
+        <div class="dots" id="securePinDots"
+          style="justify-content:center;gap:15px;margin:0 0 18px">
+          ${Array.from({ length }, () => '<i></i>').join('')}
+        </div>
+        <div class="msg" id="securePinError" role="alert"
+          style="min-height:22px;margin-bottom:12px"></div>
+        <div class="pad lkpad" id="securePinPad" style="margin:0 auto"></div>
+        <button type="button" class="link" id="securePinCancel"
+          style="margin-top:18px">Cancel</button>
+      </div>
+    `;
+
+    const pad = dialog.querySelector('#securePinPad');
+    const dots = [...dialog.querySelectorAll('#securePinDots i')];
+    const error = dialog.querySelector('#securePinError');
+    const keys = ['1','2','3','4','5','6','7','8','9','','0','b'];
+    pad.innerHTML = keys.map(key => key === ''
+      ? '<span aria-hidden="true"></span>'
+      : `<button type="button" data-k="${key}" aria-label="${key === 'b' ? 'Delete last digit' : key}">${key === 'b' ? '⌫' : key}</button>`
+    ).join('');
+
+    let value = '';
+    let checking = false;
+    let settled = false;
+
+    const update = () => {
+      dots.forEach((dot, index) => dot.classList.toggle('f', index < value.length));
+    };
+
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      dialog.close();
+      resolve(result);
+    };
+
+    const submit = async () => {
+      if (checking || value.length !== length) return;
+      checking = true;
+      pad.querySelectorAll('button').forEach(button => button.disabled = true);
+      error.textContent = 'Verifying…';
+      try {
+        const accepted = await verify(value);
+        if (accepted) {
+          finish(value);
+          return;
+        }
+        value = '';
+        update();
+        error.textContent = 'Incorrect PIN. Try again.';
+      } catch (verificationError) {
+        value = '';
+        update();
+        error.textContent = verificationError?.message || 'PIN verification failed.';
+      } finally {
+        checking = false;
+        pad.querySelectorAll('button').forEach(button => button.disabled = false);
+      }
+    };
+
+    pad.addEventListener('click', event => {
+      const key = event.target.closest('[data-k]')?.dataset.k;
+      if (!key || checking || settled) return;
+      error.textContent = '';
+      if (key === 'b') value = value.slice(0, -1);
+      else if (value.length < length) value += key;
+      update();
+      if (value.length === length) void submit();
+    });
+
+    dialog.addEventListener('keydown', event => {
+      if (event.key === 'Escape') return;
+      if (checking) {
+        if (/^[0-9]$/.test(event.key) || event.key === 'Backspace') event.preventDefault();
+        return;
+      }
+      if (/^[0-9]$/.test(event.key)) {
+        event.preventDefault();
+        if (value.length < length) value += event.key;
+      } else if (event.key === 'Backspace') {
+        event.preventDefault();
+        value = value.slice(0, -1);
+      } else {
+        return;
+      }
+      error.textContent = '';
+      update();
+      if (value.length === length) void submit();
+    });
+
+    dialog.querySelector('#securePinCancel')
+      .addEventListener('click', () => finish(null));
+
+    dialog.addEventListener('close', () => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+      dialog.remove();
+    }, { once: true });
+
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    dialog.focus();
+  });
+}
+
 /* ---------- local credentials ---------- */
 
 async function prepareLocalCredentials({
