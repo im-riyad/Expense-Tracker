@@ -263,16 +263,10 @@ export async function getSession() {
 }
 
 export async function getCurrentUser() {
-  // A signed-out device may still have a local profile. Treat the
-  // absence of a cloud session as a normal signed-out state.
+  // Use the locally available authenticated session user. This also
+  // treats signed-out or expired sessions as a normal null result.
   const session = await getSession();
-  if (!session?.user) return null;
-
-  const data = unwrap(
-    await getSupabaseClient().auth.getUser()
-  );
-
-  return data.user;
+  return session?.user || null;
 }
 
 export function isEmailVerified(user) {
