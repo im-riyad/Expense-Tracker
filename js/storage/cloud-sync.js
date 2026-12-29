@@ -156,20 +156,30 @@ async function performSync(cloudUserId) {
   const localUserId = await getLocalUserId();
   const key = getActiveDataKey();
 
-  const remoteResult = await client
-    .from('encrypted_records')
-    .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at')
-    .eq('user_id', cloudUserId);
+  const remoteRows = [];
+  const pageSize = 500;
 
-  if (remoteResult.error) {
-    throw new Error(remoteResult.error.message);
+  for (let offset = 0; ; offset += pageSize) {
+    const remoteResult = await client
+      .from('encrypted_records')
+      .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at')
+      .eq('user_id', cloudUserId)
+      .order('record_id', { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    if (remoteResult.error) {
+      throw new Error(remoteResult.error.message);
+    }
+
+    remoteRows.push(...(remoteResult.data || []));
+    if (!remoteResult.data || remoteResult.data.length < pageSize) break;
   }
 
   const localRecords = await getAllByIndex(STORE, 'userId', localUserId);
   const localById = new Map(localRecords.map(record => [record.id, record]));
   const mergedById = new Map(localById);
 
-  for (const row of remoteResult.data || []) {
+  for (const row of remoteRows) {
     const remoteRecord = await decodeCloudRecord(
       row,
       localUserId,
@@ -224,10 +234,14 @@ async function performSync(cloudUserId) {
     encodeLocalRecord(record, cloudUserId)
   );
 
-  if (rowsToUpload.length) {
+  const uploadBatchSize = 100;
+
+  for (let offset = 0; offset < rowsToUpload.length; offset += uploadBatchSize) {
+    const batch = rowsToUpload.slice(offset, offset + uploadBatchSize);
+
     const uploadResult = await client.rpc(
       'sync_encrypted_records',
-      { p_records: rowsToUpload }
+      { p_records: batch }
     );
 
     if (uploadResult.error) {
