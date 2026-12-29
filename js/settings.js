@@ -22,9 +22,8 @@ import {
   lockApp
 } from './auth.js';
 
-import {
-  bioRegister
-} from './crypto.js';
+import { hashPin } from './crypto.js';
+import { enableBiometricUnlock, disableBiometricUnlock } from './key-manager.js';
 
 import {
   signOut as cloudSignOut,
@@ -487,16 +486,23 @@ export function setupSettings() {
       if (!enabled) {
         const oldAuth = { ...state.auth };
 
-        state.auth.bio = null;
+        try {
+          await disableBiometricUnlock();
+          state.auth.bio = null;
 
-        if (!saveAuth()) {
+          if (!saveAuth()) {
+            state.auth = oldAuth;
+            renderSet();
+            toast('Could not update biometric setting');
+            return;
+          }
+
+          toast('Biometric unlock disabled');
+        } catch (error) {
           state.auth = oldAuth;
           renderSet();
-          toast('Could not update biometric setting');
-          return;
+          toast(error.message || 'Could not disable biometric unlock');
         }
-
-        toast('Biometric unlock disabled');
         return;
       }
 
@@ -507,11 +513,26 @@ export function setupSettings() {
       }
 
       try {
-        const credential = await bioRegister(state.auth.email);
+        if (!state.auth?.salt || !state.auth?.hash) {
+          throw new Error('Local PIN security information is unavailable.');
+        }
+
+        const pin = window.prompt('Enter your current device PIN to enable biometric unlock:');
+        if (pin === null) {
+          event.target.checked = false;
+          return;
+        }
+
+        const submittedHash = await hashPin(pin, state.auth.salt);
+        if (submittedHash !== state.auth.hash) {
+          throw new Error('Incorrect device PIN. Biometric unlock was not enabled.');
+        }
+
+        await enableBiometricUnlock(pin, state.auth.email);
 
         const oldAuth = { ...state.auth };
 
-        state.auth.bio = credential;
+        state.auth.bio = true;
 
         if (!saveAuth()) {
           state.auth = oldAuth;
