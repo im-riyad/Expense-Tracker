@@ -179,30 +179,42 @@ export async function cancelRecoveryChallenge(challenge) {
 export async function redeemRecoveryChallenge(challenge) {
   requireValue(challenge, 'Recovery challenge is required.');
 
-  const result = await getSupabaseClient().functions.invoke('encryption-recovery', {
-    body: { action: 'redeem', token: challenge }
-  });
+  const client = getSupabaseClient();
+  const sessionData = unwrap(await client.auth.getSession());
+  const accessToken = sessionData.session?.access_token;
 
-  if (result.error) {
-    let message = result.error.message || 'Could not restore the encryption key.';
+  requireValue(accessToken, 'Your cloud session expired. Sign in and request a new recovery email.');
 
-    // Preserve the safe server-side reason returned by the Edge Function.
-    try {
-      const response = result.error.context;
-      if (response && typeof response.json === 'function') {
-        const payload = await response.json();
-        if (typeof payload?.error === 'string' && payload.error.trim()) {
-          message = payload.error.trim();
-        }
-      }
-    } catch {
-      // Keep the SDK message if the response body is unavailable.
+  const response = await fetch(
+    'https://ybaqmyftietojhyecdos.supabase.co/functions/v1/encryption-recovery',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': 'sb_publishable_W1vw2wMmuLlbe2AYJpBWKg_BbnSdNR2',
+        'Authorization': `Bearer ${accessToken}`
+      },
+      body: JSON.stringify({ action: 'redeem', token: challenge })
     }
+  );
 
+  const responseText = await response.text();
+  let payload = null;
+
+  try {
+    payload = responseText ? JSON.parse(responseText) : null;
+  } catch {
+    throw new Error(`Recovery service returned an unreadable response (HTTP ${response.status}).`);
+  }
+
+  if (!response.ok) {
+    const message = typeof payload?.error === 'string' && payload.error.trim()
+      ? payload.error.trim()
+      : `Recovery service rejected the request (HTTP ${response.status}).`;
     throw new Error(message);
   }
 
-  return result.data;
+  return payload;
 }
 
 /* ---------- account registration ---------- */
