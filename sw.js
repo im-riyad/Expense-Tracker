@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'expensetracker-v28';
+const CACHE_NAME = 'expensetracker-v29';
 
 const LEGACY_CACHE_NAMES = [
   'expense-v7',
