@@ -217,6 +217,8 @@ export function setupPinRecovery() {
           clearActiveDataKey();
           state.encryptionKey = null;
           state.unlocked = false;
+          state.items = [];
+          show('lock');
           recoveredDataKey = null;
           passwordStage.hidden = false;
           pinStage.hidden = true;
