@@ -29,6 +29,74 @@ function unwrap(result) {
   return result.data;
 }
 
+/* ---------- encrypted recovery envelope ---------- */
+
+export async function uploadRecoveryEnvelope({ userId, envelope }) {
+  requireValue(userId, 'Cloud account identity is required.');
+  requireValue(envelope, 'Recovery envelope is required.');
+
+  const client = getSupabaseClient();
+  const sessionData = unwrap(await client.auth.getSession());
+  const sessionUserId = sessionData.session?.user?.id;
+
+  if (!sessionUserId || sessionUserId !== userId) {
+    throw new Error('The active cloud session does not match this recovery envelope.');
+  }
+
+  const encryptedKey = JSON.stringify(envelope);
+  const table = client.from('key_envelopes');
+
+  async function readExisting() {
+    return unwrap(await table
+      .select('encrypted_key')
+      .eq('user_id', userId)
+      .eq('envelope_type', 'recovery')
+      .eq('key_version', 1)
+      .maybeSingle());
+  }
+
+  let existing = await readExisting();
+
+  if (existing) {
+    if (existing.encrypted_key !== encryptedKey) {
+      throw new Error(
+        'A different recovery envelope already exists for this account. It was not overwritten.'
+      );
+    }
+
+    return true;
+  }
+
+  const inserted = await table.insert({
+    user_id: userId,
+    envelope_type: 'recovery',
+    encrypted_key: encryptedKey,
+    nonce: null,
+    salt: null,
+    kdf_parameters: null,
+    key_version: 1
+  });
+
+  if (!inserted.error) {
+    return true;
+  }
+
+  // A concurrent/retried insert may have created the unique row.
+  existing = await readExisting();
+
+  if (existing && existing.encrypted_key === encryptedKey) {
+    return true;
+  }
+
+  if (existing) {
+    throw new Error(
+      'A different recovery envelope already exists for this account. It was not overwritten.'
+    );
+  }
+
+  throw new Error(inserted.error.message);
+}
+
 /* ---------- account registration ---------- */
 
 export async function signUp({ email, password }) {
