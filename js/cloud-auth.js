@@ -381,26 +381,55 @@ export async function updateAccountName(userId, accountName) {
 
 /* ---------- account management ---------- */
 
-export async function changeCloudEmail(email) {
+async function reauthenticateCloudAccount(currentPassword) {
+  requireValue(currentPassword, 'Enter your current cloud password.');
+
+  const client = getSupabaseClient();
+  const user = unwrap(await client.auth.getUser());
+
+  requireValue(user?.email, 'The signed-in cloud email is unavailable.');
+  requireValue(isEmailVerified(user), 'Verify your cloud email before changing account credentials.');
+
+  // Reauthenticate before allowing a sensitive credential change.
+  unwrap(await client.auth.signInWithPassword({
+    email: user.email,
+    password: currentPassword
+  }));
+
+  return user;
+}
+
+export async function changeCloudEmail(email, currentPassword) {
   const normalizedEmail = normalizeEmail(email);
 
   requireValue(normalizedEmail, 'Email is required.');
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+    throw new Error('Enter a valid email address.');
+  }
 
-  return unwrap(
-    await getSupabaseClient().auth.updateUser({
-      email: normalizedEmail
-    })
-  );
+  const user = await reauthenticateCloudAccount(currentPassword);
+  if (normalizeEmail(user.email) === normalizedEmail) {
+    throw new Error('That is already your current cloud email.');
+  }
+
+  // Supabase sends its configured verification message. The app does not
+  // replace the displayed email until Supabase confirms the address change.
+  return unwrap(await getSupabaseClient().auth.updateUser({
+    email: normalizedEmail
+  }));
 }
 
-export async function changeCloudPassword(password) {
+export async function changeCloudPassword(password, currentPassword) {
   requireValue(password, 'New password is required.');
+  if (password.length < 8) {
+    throw new Error('Your new password must be at least 8 characters.');
+  }
 
-  return unwrap(
-    await getSupabaseClient().auth.updateUser({
-      password
-    })
-  );
+  await reauthenticateCloudAccount(currentPassword);
+
+  return unwrap(await getSupabaseClient().auth.updateUser({
+    password
+  }));
 }
 
 /* ---------- session management ---------- */
