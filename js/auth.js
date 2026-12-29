@@ -66,6 +66,8 @@ import {
   redeemRecoveryChallenge,
   getAccountProfile,
   ensureAccountProfile,
+  requestCloudPasswordReset,
+  completeCloudPasswordReset,
   signOut as cloudSignOut
 } from './cloud-auth.js';
 
@@ -91,6 +93,7 @@ export function configureAuth({ resetForm, showTab }) {
 let pinInitialized = false;
 let pendingEmail = '';
 let pendingRecoveryChallenge = new URL(window.location.href).searchParams.get('recovery_challenge');
+let pendingPasswordRecovery = new URL(window.location.href).searchParams.get('password_recovery') === '1';
 
 /* ---------- helpers ---------- */
 
@@ -1799,10 +1802,80 @@ export function setupAuth() {
 
   $('#forgot').addEventListener('click', async () => {
     await ask(
-      'PIN recovery is not available yet',
-      'Your financial records are preserved. Resetting this device would permanently erase local data, and cloud recovery has not been implemented. Do not clear browser data or reset the application. PIN recovery will be available after the recovery system is completed.',
+      'Forgot your device PIN?',
+      'Your cloud password and device PIN are separate. If you remember your cloud password, sign out and sign back in to recover this account on a clean device. If you only forgot the PIN on this device, do not clear browser data or reset the app. Device PIN recovery is handled separately.',
       [CANCEL]
     );
+  });
+
+  /* ---------- forgotten cloud password ---------- */
+
+  $('#forgotCloudPassword').addEventListener('click', async () => {
+    const email = $('#siEmail').value.trim().toLowerCase();
+
+    if (!validEmail(email)) {
+      setMessage('#siMsg', 'Enter your registered email address first, then choose Forgot password.');
+      $('#siEmail').focus();
+      return;
+    }
+
+    const button = $('#forgotCloudPassword');
+    button.disabled = true;
+    setMessage('#siMsg', 'Requesting password-reset email…');
+
+    try {
+      await requestCloudPasswordReset(email);
+      setMessage(
+        '#siMsg',
+        'If an account exists for that address, Supabase will send a password-reset link. Open it on this device and follow the instructions. Check your spam folder too.'
+      );
+    } catch (error) {
+      setMessage('#siMsg', error.message || 'Could not request a password-reset email.');
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  /* ---------- complete cloud password reset ---------- */
+
+  $('#passwordResetForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (state.busy) return;
+
+    const password = $('#resetCloudPassword').value;
+    const confirmation = $('#resetCloudPasswordConfirm').value;
+
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setMessage('#passwordResetMsg', 'Password must contain at least 8 characters.');
+      $('#resetCloudPassword').focus();
+      return;
+    }
+
+    if (password !== confirmation) {
+      setMessage('#passwordResetMsg', 'Passwords do not match.');
+      $('#resetCloudPasswordConfirm').focus();
+      return;
+    }
+
+    const button = $('#passwordResetForm').querySelector('[type="submit"]');
+    state.busy = true;
+    button.disabled = true;
+
+    try {
+      await completeCloudPasswordReset(password);
+      $('#resetCloudPassword').value = '';
+      $('#resetCloudPasswordConfirm').value = '';
+      await cloudSignOut();
+
+      pendingPasswordRecovery = false;
+      show('signIn');
+      setMessage('#siMsg', 'Your cloud password was updated. Sign in with your new password. Your local encrypted financial data was not changed.');
+    } catch (error) {
+      setMessage('#passwordResetMsg', error.message || 'Could not update your cloud password. Request a new reset link if this one has expired.');
+    } finally {
+      state.busy = false;
+      button.disabled = false;
+    }
   });
 }
 
@@ -1833,6 +1906,35 @@ export function setupAutoLock() {
 /* ---------- account initialization ---------- */
 
 export async function initializeAccount() {
+  if (pendingPasswordRecovery) {
+    try {
+      const session = await getSession();
+      const user = session?.user ? await getCurrentUser() : null;
+      if (!user || !isEmailVerified(user)) {
+        throw new Error('The password-reset link is invalid or expired. Request a new password-reset email.');
+      }
+
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('password_recovery');
+      cleanUrl.searchParams.delete('code');
+      window.history.replaceState({}, document.title, cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+
+      $('#resetPasswordEmail').textContent = user.email || '';
+      show('passwordReset');
+      setMessage('#passwordResetMsg', 'Verified reset session. Choose a new cloud password.');
+      return;
+    } catch (error) {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('password_recovery');
+      cleanUrl.searchParams.delete('code');
+      window.history.replaceState({}, document.title, cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+      pendingPasswordRecovery = false;
+      show('signIn');
+      setMessage('#siMsg', error.message || 'Could not validate the password-reset link. Request a new one.');
+      return;
+    }
+  }
+
   const recoveryChallenge = pendingRecoveryChallenge;
 
   if (recoveryChallenge) {
