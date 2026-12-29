@@ -108,7 +108,7 @@ export async function exportJSON() {
     const confirmed = await confirmPlaintextExport('JSON');
     if (!confirmed) return;
 
-    const { transactions } = await readTransactionsForBackup();
+    const { transactions } = await readTransactionsForBackup(state.auth?.cloudUserId);
 
     const backup = {
       app: 'ExpenseTracker',
@@ -170,7 +170,7 @@ export async function exportCSV() {
     const confirmed = await confirmPlaintextExport('CSV');
     if (!confirmed) return;
 
-    const { transactions } = await readTransactionsForBackup();
+    const { transactions } = await readTransactionsForBackup(state.auth?.cloudUserId);
 
     const activeTransactions = transactions.filter(
       item => item.deletedAt == null
@@ -491,7 +491,7 @@ async function importFile(file) {
       }
     }
 
-    const { userId } = await readTransactionsForBackup();
+    const { userId } = await readTransactionsForBackup(state.auth?.cloudUserId);
     const imported = normalize(source, userId);
 
     if (!imported.length) {
@@ -518,9 +518,15 @@ async function importFile(file) {
 
     if (!choice) return;
 
-    await importTransactionsAtomically(imported, choice);
+    await importTransactionsAtomically(
+      imported,
+      choice,
+      state.auth?.cloudUserId
+    );
 
-    const storage = await initializeTransactionStore();
+    const storage = await initializeTransactionStore(
+      state.auth?.cloudUserId
+    );
     state.items = storage.transactions;
 
     toast(
