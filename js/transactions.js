@@ -116,6 +116,8 @@ function sums() {
   let monthIncome = 0;
 
   for (const item of state.items) {
+    if (item.deletedAt != null) continue;
+
     if (item.type === 'expense') {
       if (item.date === currentDate) {
         todayExpense += item.amount;
