@@ -175,6 +175,10 @@
         required
       >
 
+      <p class="mut c" style="margin:0">
+        <button type="button" class="link" id="forgotCloudPassword">Forgot password?</button>
+      </p>
+
       <div class="msg" id="siMsg"></div>
 
       <button class="primary" type="submit" style="margin-top:0">
@@ -190,6 +194,26 @@
 
     </form>
   </section>
+
+  <!-- CLOUD PASSWORD RESET -->
+  <section id="passwordReset" class="screen ps" hidden>
+    <div class="logo">৳</div>
+    <h1>Reset cloud password</h1>
+    <p class="mut c" style="margin:0;max-width:320px">
+      Verified account:
+      <strong id="resetPasswordEmail"></strong>
+    </p>
+    <p class="mut c" style="max-width:320px">
+      Choose a new password for your cloud account. Your local PIN and encrypted financial records remain separate.
+    </p>
+    <form id="passwordResetForm" class="fcard" autocomplete="off">
+      <input id="resetCloudPassword" type="password" minlength="8" autocomplete="new-password" placeholder="New password (at least 8 characters)" required>
+      <input id="resetCloudPasswordConfirm" type="password" minlength="8" autocomplete="new-password" placeholder="Confirm new password" required>
+      <div class="msg" id="passwordResetMsg"></div>
+      <button class="primary" type="submit">Update cloud password</button>
+    </form>
+  </section>
+
 
   <!-- NEW DEVICE ENCRYPTION RECOVERY -->
   <section id="recovery" class="screen ps" hidden>
