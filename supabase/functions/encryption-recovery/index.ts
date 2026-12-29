@@ -62,14 +62,53 @@ async function getAuthenticatedUser(request: Request) {
 async function requestRecovery(user: { id: string; email?: string }) {
   if (!user.email) throw new Error("The verified account email is unavailable.");
 
-  // Remove expired challenges so failed or abandoned attempts do not
-  // accumulate indefinitely. Email-send throttling is handled by Supabase
-  // Auth's OTP limits, not by counting challenge rows.
-  await admin
+  // Enforce an account-scoped rolling limit inside PostgreSQL. The RPC locks
+  // the user's limiter row, so concurrent requests cannot bypass the limit.
+  const { data: rateLimit, error: rateLimitError } = await admin.rpc(
+    "consume_recovery_request_slot",
+    { p_user_id: user.id }
+  );
+
+  if (rateLimitError) {
+    console.error("Recovery rate-limit check failed:", {
+      code: rateLimitError.code,
+      message: rateLimitError.message
+    });
+    throw new Error("Recovery requests are temporarily unavailable. Please try again later.");
+  }
+
+  if (!rateLimit?.allowed) {
+    const retryAfter = Number(rateLimit?.retry_after_seconds) || 60;
+    return new Response(JSON.stringify({
+      ok: false,
+      error: "Too many recovery requests. Please wait before trying again.",
+      retryAfterSeconds: retryAfter
+    }), {
+      status: 429,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "Retry-After": String(retryAfter)
+      }
+    });
+  }
+
+  // Expired challenge cleanup is best-effort, but surface database failures
+  // instead of silently pretending cleanup succeeded.
+  const { error: cleanupError } = await admin
     .from("recovery_authorizations")
     .delete()
     .eq("user_id", user.id)
     .lt("expires_at", new Date().toISOString());
+
+  if (cleanupError) {
+    console.error("Expired recovery challenge cleanup failed:", {
+      code: cleanupError.code,
+      message: cleanupError.message
+    });
+    throw new Error("Recovery requests are temporarily unavailable. Please try again later.");
+  }
 
   const token = randomToken();
   const tokenHash = await sha256Hex(token);
