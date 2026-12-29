@@ -59,27 +59,34 @@ async function getAuthenticatedUser(request: Request) {
   return data.user;
 }
 
-function getJwtAuthTime(request: Request): number | null {
+function getJwtClaims(request: Request): Record<string, unknown> | null {
   const authorization = request.headers.get("Authorization") || "";
   const token = authorization.replace(/^Bearer\s+/i, "");
   const parts = token.split(".");
   if (parts.length !== 3) return null;
 
   try {
-    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
-    return Number.isFinite(payload.auth_time) ? Number(payload.auth_time) : null;
+    const normalized = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    return JSON.parse(atob(padded));
   } catch {
     return null;
   }
 }
 
 async function redeemPasswordAuthorizedKey(request: Request, user: { id: string }) {
-  const authTime = getJwtAuthTime(request);
+  const claims = getJwtClaims(request);
+  const authTime = Number(claims?.auth_time);
   const now = Math.floor(Date.now() / 1000);
+  const methods = Array.isArray(claims?.amr) ? claims.amr : [];
+  const passwordAuth = methods.some((entry: unknown) =>
+    entry && typeof entry === "object" && (entry as { method?: string }).method === "password"
+  );
 
   // getAuthenticatedUser has already verified the JWT with Supabase Auth.
-  // This additional check proves that the password sign-in happened recently.
-  if (!authTime || authTime > now + 30 || now - authTime > 300) {
+  // Require a recent password-authenticated session, not merely a fresh
+  // email OTP, magic link, or other authentication method.
+  if (!passwordAuth || !authTime || authTime > now + 30 || now - authTime > 300) {
     throw new Error("Recent cloud-password authentication is required. Enter your cloud password again.");
   }
 
