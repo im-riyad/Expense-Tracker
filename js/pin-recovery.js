@@ -125,7 +125,8 @@ export function setupPinRecovery() {
     try {
       const response = await redeemExistingDeviceKeyWithPassword(
         passwordInput.value,
-        state.auth.cloudUserId
+        state.auth.cloudUserId,
+        state.auth.email
       );
       recoveredDataKey = response.dataKey;
       passwordInput.value = '';
