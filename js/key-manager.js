@@ -4,7 +4,8 @@
 import {
   generateDataKeyMaterial,
   wrapDataKeyWithPin,
-  unwrapDataKeyWithPin
+  unwrapDataKeyWithPin,
+  wrapDataKeyForRecovery
 } from './crypto.js';
 
 import {
@@ -133,4 +134,30 @@ export async function hasLocalDataKey() {
   return Boolean(
     await getLocalKeyEnvelope()
   );
+}
+
+/* ---------- cloud recovery envelope ---------- */
+
+export async function createRecoveryEnvelope(
+  pin,
+  publicKeySpkiBase64,
+  keyId
+) {
+  const envelope = await getLocalKeyEnvelope();
+
+  if (!envelope) {
+    throw new Error('The local encryption key is unavailable.');
+  }
+
+  const result = await unwrapDataKeyWithPin(envelope, pin);
+
+  try {
+    return await wrapDataKeyForRecovery(
+      result.raw,
+      publicKeySpkiBase64,
+      keyId
+    );
+  } finally {
+    result.raw.fill(0);
+  }
 }
