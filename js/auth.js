@@ -68,7 +68,8 @@ import {
   ensureAccountProfile,
   requestCloudPasswordReset,
   completeCloudPasswordReset,
-  signOut as cloudSignOut
+  signOut as cloudSignOut,
+  onAuthStateChange
 } from './cloud-auth.js';
 
 /* ---------- constants ---------- */
@@ -94,6 +95,8 @@ let pinInitialized = false;
 let pendingEmail = '';
 let pendingRecoveryChallenge = new URL(window.location.href).searchParams.get('recovery_challenge');
 let pendingPasswordRecovery = new URL(window.location.href).searchParams.get('password_recovery') === '1';
+let passwordRecoveryAuthorized = false;
+let authSubscription = null;
 
 /* ---------- helpers ---------- */
 
@@ -906,6 +909,13 @@ export function setupAuth() {
   if (pinInitialized) return;
 
   pinInitialized = true;
+
+  // Only a Supabase-issued password recovery event may open the reset form.
+  authSubscription = onAuthStateChange(event => {
+    if (event === 'PASSWORD_RECOVERY') {
+      passwordRecoveryAuthorized = true;
+    }
+  });
 
   /* ---------- registration PIN length ---------- */
 
@@ -1868,6 +1878,7 @@ export function setupAuth() {
       await cloudSignOut();
 
       pendingPasswordRecovery = false;
+      passwordRecoveryAuthorized = false;
       show('signIn');
       setMessage('#siMsg', 'Your cloud password was updated. Sign in with your new password. Your local encrypted financial data was not changed.');
     } catch (error) {
@@ -1910,6 +1921,9 @@ export async function initializeAccount() {
     try {
       const session = await getSession();
       const user = session?.user ? await getCurrentUser() : null;
+      if (!passwordRecoveryAuthorized) {
+        throw new Error('This is not an active password-reset session. Open the latest reset link from your email.');
+      }
       if (!user || !isEmailVerified(user)) {
         throw new Error('The password-reset link is invalid or expired. Request a new password-reset email.');
       }
