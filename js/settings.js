@@ -26,7 +26,7 @@ import {
   bioRegister
 } from './crypto.js';
 
-import { signOut as cloudSignOut } from './cloud-auth.js';
+import {\n  signOut as cloudSignOut,\n  getAccountProfile,\n  ensureAccountProfile,\n  updateAccountName,\n  getCurrentUser,\n  isEmailVerified\n} from './cloud-auth.js';
 import { clearActiveDataKey } from './key-manager.js';
 
 /* ---------- connected backup functions ---------- */
@@ -50,7 +50,7 @@ export function configureSettings({
 
 /* ---------- profile editing state ---------- */
 
-let profileEditing = false;
+let profileEditing = false;\nlet accountNameEditing = false;\nlet accountProfileLoading = false;
 
 /* ---------- settings rendering ---------- */
 
@@ -148,10 +148,32 @@ export function renderSet() {
     <div class="gt">Account</div>
 
     <div class="group">
-      <div class="row">
-        <span>Account name</span>
-        <span>${esc(auth.accountName || auth.name || '—')}</span>
-      </div>
+      ${accountNameEditing ? `
+        <div class="profile-edit-form">
+          <label for="setAccountName">Account name</label>
+          <input
+            id="setAccountName"
+            type="text"
+            value="${esc(auth.accountName || auth.name || '')}"
+            maxlength="80"
+            autocomplete="off"
+            placeholder="Enter account name"
+            required
+          >
+          <div class="profile-edit-actions">
+            <button type="button" class="lnk" id="cancelAccountName">Cancel</button>
+            <button type="button" class="lnk" id="saveAccountName">Save changes</button>
+          </div>
+        </div>
+      ` : `
+        <div class="row">
+          <span>Account name</span>
+          <span>${esc(auth.accountName || auth.name || 'Loading…')}</span>
+        </div>
+        <div class="row">
+          <button class="lnk" id="editAccountName" type="button">Edit account name</button>
+        </div>
+      `}
 
       <div class="row">
         <span>Cloud email</span>
@@ -160,20 +182,21 @@ export function renderSet() {
 
       <div class="row">
         <span>Verification</span>
-        <span>Verified</span>
+        <span>${auth.emailVerified ? 'Verified' : 'Check required'}</span>
       </div>
 
       <div class="row">
-        <button class="lnk" id="signOut">
+        <button class="lnk" id="signOut" type="button">
           Sign out
         </button>
       </div>
     </div>
 
     <div class="foot">
-      Your account name cannot be changed. Cloud email and password changes
-      must be completed through Supabase verification. They cannot be edited
-      from local profile settings. Signing out preserves encrypted local data.
+      Account name is synchronized across your devices. Display name, PIN,
+      and biometric unlock belong to this device only. Cloud email and password
+      are managed through their secure cloud verification processes. Signing
+      out preserves encrypted local data.
     </div>
 
     <!-- Appearance -->
@@ -329,6 +352,57 @@ export function renderSet() {
   `;
 }
 
+/* ---------- synchronized account profile ---------- */
+
+async function refreshCloudAccountProfile() {
+  const cloudUserId = state.auth?.cloudUserId;
+  if (!cloudUserId || accountProfileLoading) return;
+
+  accountProfileLoading = true;
+  try {
+    const user = await getCurrentUser();
+    if (!user || user.id !== cloudUserId || !isEmailVerified(user)) {
+      return;
+    }
+
+    let profile = await getAccountProfile(cloudUserId);
+
+    // Backfill only on the original device, where the account name
+    // was collected during the verified registration flow.
+    if (!profile && (state.auth?.accountName || state.auth?.name)) {
+      profile = await ensureAccountProfile(
+        cloudUserId,
+        state.auth.accountName || state.auth.name
+      );
+    }
+
+    if (state.auth?.cloudUserId !== cloudUserId) return;
+
+    const changed =
+      state.auth.accountName !== profile?.accountName
+      || state.auth.name !== profile?.accountName
+      || state.auth.email !== user.email
+      || state.auth.emailVerified !== true;
+
+    if (profile?.accountName) {
+      state.auth.accountName = profile.accountName;
+      state.auth.name = profile.accountName;
+    }
+
+    state.auth.email = user.email || state.auth.email;
+    state.auth.emailVerified = true;
+
+    if (changed) {
+      saveAuth();
+      if ($('#v-set')) renderSet();
+    }
+  } catch (error) {
+    console.warn('Could not refresh cloud account profile:', error);
+  } finally {
+    accountProfileLoading = false;
+  }
+}
+
 /* ---------- settings actions ---------- */
 
 let initialized = false;
@@ -457,6 +531,54 @@ export function setupSettings() {
         renderSet();
         break;
 
+      case 'editAccountName':
+        accountNameEditing = true;
+        renderSet();
+        $('#setAccountName')?.focus();
+        break;
+
+      case 'cancelAccountName':
+        accountNameEditing = false;
+        renderSet();
+        break;
+
+      case 'saveAccountName': {
+        const input = $('#setAccountName');
+        const accountName = input.value.trim();
+
+        if (!accountName || accountName.length > 80) {
+          toast('Enter a valid account name');
+          input.focus();
+          return;
+        }
+
+        const cloudUserId = state.auth?.cloudUserId;
+        if (!cloudUserId) {
+          toast('Cloud account identity is unavailable');
+          return;
+        }
+
+        target.disabled = true;
+        try {
+          const profile = await updateAccountName(cloudUserId, accountName);
+          state.auth.accountName = profile.accountName;
+          state.auth.name = profile.accountName;
+
+          if (!saveAuth()) {
+            toast('Cloud name updated, but this device could not cache it. It will refresh from cloud.');
+          } else {
+            toast('Account name synchronized');
+          }
+
+          accountNameEditing = false;
+          renderSet();
+        } catch (error) {
+          target.disabled = false;
+          toast(error.message || 'Could not update account name');
+        }
+        break;
+      }
+
       case 'saveProfile': {
         const displayNameInput = $('#setDisplayName');
         const displayName = displayNameInput.value.trim();
@@ -509,7 +631,7 @@ export function setupSettings() {
           show('signIn');
           toast('You have been signed out. Your local data is preserved.');
         } catch (error) {
-          toast(error.message || 'Could not log out. Your account remains unchanged.');
+          toast(error.message || 'Could not sign out. Your account remains unchanged.');
         }
 
         break;
@@ -559,4 +681,6 @@ export function setupSettings() {
       }
     }
   });
+
+  void refreshCloudAccountProfile();
 }
