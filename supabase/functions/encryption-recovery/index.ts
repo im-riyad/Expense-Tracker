@@ -62,17 +62,14 @@ async function getAuthenticatedUser(request: Request) {
 async function requestRecovery(user: { id: string; email?: string }) {
   if (!user.email) throw new Error("The verified account email is unavailable.");
 
-  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const { count, error: countError } = await admin
+  // Remove expired challenges so failed or abandoned attempts do not
+  // accumulate indefinitely. Email-send throttling is handled by Supabase
+  // Auth's OTP limits, not by counting challenge rows.
+  await admin
     .from("recovery_authorizations")
-    .select("id", { count: "exact", head: true })
+    .delete()
     .eq("user_id", user.id)
-    .gte("created_at", since);
-
-  if (countError) throw countError;
-  if ((count || 0) >= 3) {
-    throw new Error("Too many recovery emails were requested. Try again later.");
-  }
+    .lt("expires_at", new Date().toISOString());
 
   const token = randomToken();
   const tokenHash = await sha256Hex(token);
