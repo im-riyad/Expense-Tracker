@@ -8,6 +8,7 @@ import { $, esc, setNotifier } from './core.js';
 const SCREENS = [
   'setup',
   'signIn',
+  'passwordReset',
   'recovery',
   'verification',
   'profileSetup',
