@@ -142,10 +142,21 @@ async function redeemRecovery(user: { id: string }, token: string) {
     .eq("user_id", user.id)
     .eq("envelope_type", "recovery")
     .eq("key_version", 1)
-    .single();
+    .maybeSingle();
 
-  if (envelopeError || !envelopeRow?.encrypted_key) {
-    throw new Error("The account recovery envelope could not be found.");
+  if (envelopeError) {
+    console.error("Recovery envelope database lookup failed:", {
+      code: envelopeError.code,
+      message: envelopeError.message,
+      details: envelopeError.details,
+      hint: envelopeError.hint
+    });
+    throw new Error(`Recovery envelope database lookup failed (${envelopeError.code || "unknown"}).`);
+  }
+
+  if (!envelopeRow?.encrypted_key) {
+    console.error("Recovery envelope lookup returned no usable row.");
+    throw new Error("No matching recovery envelope was returned by the database.");
   }
 
   const envelope = typeof envelopeRow.encrypted_key === "string"
