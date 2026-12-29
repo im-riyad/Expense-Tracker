@@ -114,6 +114,40 @@ export async function uploadRecoveryEnvelope({ userId, envelope }) {
   throw new Error(inserted.error.message);
 }
 
+
+/* ---------- email-authorized encryption recovery ---------- */
+
+export async function requestRecoveryChallenge() {
+  const client = getSupabaseClient();
+  return unwrap(await client.functions.invoke('encryption-recovery', {
+    body: { action: 'request' }
+  }));
+}
+
+export async function sendRecoveryEmailLink(email, challenge) {
+  const normalizedEmail = normalizeEmail(email);
+  requireValue(normalizedEmail, 'Email is required.');
+  requireValue(challenge, 'Recovery challenge is required.');
+
+  const redirect = new URL(emailRedirectUrl());
+  redirect.searchParams.set('recovery_challenge', challenge);
+
+  return unwrap(await getSupabaseClient().auth.signInWithOtp({
+    email: normalizedEmail,
+    options: {
+      shouldCreateUser: false,
+      emailRedirectTo: redirect.href
+    }
+  }));
+}
+
+export async function redeemRecoveryChallenge(challenge) {
+  requireValue(challenge, 'Recovery challenge is required.');
+  return unwrap(await getSupabaseClient().functions.invoke('encryption-recovery', {
+    body: { action: 'redeem', token: challenge }
+  }));
+}
+
 /* ---------- account registration ---------- */
 
 export async function signUp({ email, password }) {
