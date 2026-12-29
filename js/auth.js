@@ -406,7 +406,7 @@ export function showLock() {
   checkLockout();
 }
 
-export async function unlock() {
+export export async function unlock() {
   /*
    * Load and decrypt transactions before exposing
    * the main application.
@@ -514,31 +514,28 @@ async function tryPin() {
     );
 
     if (hash !== state.auth.hash) {
-      state.prefs.fails =
-        (state.prefs.fails || 0) + 1;
+      state.prefs.fails = (Number(state.prefs.fails) || 0) + 1;
 
-      if (state.prefs.fails % 5 === 0) {
-        state.prefs.lockUntil = Date.now()
-          + Math.min(
-            30000 * Math.pow(
-              2,
-              state.prefs.fails / 5 - 1
-            ),
-            900000
-          );
+      const failedAttempts = state.prefs.fails;
+      let lockDuration = 0;
+
+      if (failedAttempts === 5) {
+        lockDuration = 30_000;
+      } else if (failedAttempts > 5 && (failedAttempts - 5) % 10 === 0) {
+        lockDuration = ((failedAttempts - 5) / 10) * 60_000;
+      }
+
+      if (lockDuration > 0) {
+        state.prefs.lockUntil = Date.now() + lockDuration;
       }
 
       savePrefs();
-
       wiggle($('#dots'));
 
-      if (state.prefs.lockUntil > Date.now()) {
+      if (lockDuration > 0) {
         checkLockout();
       } else {
-        setMessage(
-          '#lkMsg',
-          `Wrong PIN · ${5 - state.prefs.fails % 5} tries left`
-        );
+        setMessage('#lkMsg', 'Incorrect PIN.');
       }
 
       return;
