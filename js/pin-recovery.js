@@ -82,6 +82,9 @@ export function setupPinRecovery() {
     passwordInput.value = '';
     passwordStage.hidden = false;
     pinStage.hidden = true;
+    passwordInput.required = true;
+    overlay.querySelector('#pinRecoveryNewPin').required = false;
+    overlay.querySelector('#pinRecoveryConfirmPin').required = false;
     message(passwordMsg, '');
     message(pinMsg, '');
     overlay.hidden = false;
@@ -130,8 +133,11 @@ export function setupPinRecovery() {
       );
       recoveredDataKey = response.dataKey;
       passwordInput.value = '';
+      passwordInput.required = false;
       passwordStage.hidden = true;
       pinStage.hidden = false;
+      overlay.querySelector('#pinRecoveryNewPin').required = true;
+      overlay.querySelector('#pinRecoveryConfirmPin').required = true;
       message(pinMsg, 'Password verified. Choose a new PIN.');
       overlay.querySelector('#pinRecoveryNewPin').focus();
     } catch (error) {
@@ -198,11 +204,10 @@ export function setupPinRecovery() {
       state.prefs.lockUntil = 0;
       savePrefs();
 
-      recoveredDataKey = null;
-      close();
-      message($('#lkMsg'), '');
       await unlock();
       recoveryCommitted = true;
+      close();
+      message($('#lkMsg'), '');
     } catch (error) {
       if (previousEnvelope && !recoveryCommitted) {
         try {
@@ -212,13 +217,24 @@ export function setupPinRecovery() {
           clearActiveDataKey();
           state.encryptionKey = null;
           state.unlocked = false;
+          recoveredDataKey = null;
+          passwordStage.hidden = false;
+          pinStage.hidden = true;
+          passwordInput.required = true;
+          overlay.querySelector('#pinRecoveryNewPin').required = false;
+          overlay.querySelector('#pinRecoveryConfirmPin').required = false;
         } catch (rollbackError) {
           console.error('PIN recovery rollback failed:', rollbackError);
           message(pinMsg, 'PIN recovery failed and automatic rollback needs attention. Do not close this browser or clear its data. ' + (rollbackError.message || ''));
           return;
         }
       }
-      message(pinMsg, error.message || 'Could not reset the device PIN. Existing financial records were not changed.');
+      const errorText = error.message || 'Could not reset the device PIN. Existing financial records were not changed.';
+      if (passwordStage.hidden) {
+        message(pinMsg, errorText);
+      } else {
+        message(passwordMsg, errorText);
+      }
     } finally {
       state.busy = false;
       saveButton.disabled = false;
