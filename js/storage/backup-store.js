@@ -44,6 +44,7 @@ function metadataFrom(record) {
   return {
     id: record.id,
     userId: record.userId,
+    cryptoUserId: record.cryptoUserId ?? null,
     ts: record.ts,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -52,10 +53,11 @@ function metadataFrom(record) {
   };
 }
 
-async function decryptRecord(record, userId, key) {
+async function decryptRecord(record, userId, cloudUserId, key) {
   if (
     !record
     || record.userId !== userId
+    || record.cryptoUserId !== cloudUserId
     || typeof record.id !== 'string'
     || !record.id
     || record.encrypted !== true
@@ -71,7 +73,7 @@ async function decryptRecord(record, userId, key) {
     record.payload,
     key,
     true,
-    transactionAAD(userId, record.id)
+    transactionAAD(record.cryptoUserId, record.id)
   );
 
   if (
@@ -92,6 +94,7 @@ function splitFinancialData(item) {
   const {
     id,
     userId,
+    cryptoUserId,
     ts,
     createdAt,
     updatedAt,
@@ -106,16 +109,17 @@ function splitFinancialData(item) {
   return financialData;
 }
 
-async function encryptRecord(item, userId, key) {
+async function encryptRecord(item, userId, cloudUserId, key) {
   const payload = await encryptData(
     splitFinancialData(item),
     key,
-    transactionAAD(userId, item.id)
+    transactionAAD(cloudUserId, item.id)
   );
 
   return {
     id: item.id,
     userId,
+    cryptoUserId: cloudUserId,
     ts: item.ts,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
@@ -131,7 +135,11 @@ async function encryptRecord(item, userId, key) {
  * Read every record, including tombstones, and decrypt it using
  * the same AAD and active key as the transaction store.
  */
-export async function readTransactionsForBackup() {
+export async function readTransactionsForBackup(cloudUserId) {
+  if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
+    throw new Error('A verified cloud account identity is required for backup.');
+  }
+
   const userId = await getLocalUserId();
   const key = getActiveDataKey();
 
@@ -145,7 +153,7 @@ export async function readTransactionsForBackup() {
 
   for (const record of stored) {
     transactions.push(
-      await decryptRecord(record, userId, key)
+      await decryptRecord(record, userId, cloudUserId, key)
     );
   }
 
@@ -162,7 +170,10 @@ export async function readTransactionsForBackup() {
  * is asynchronous. The final write rechecks the database snapshot and
  * commits only encrypted records in one readwrite transaction.
  */
-export async function importTransactionsAtomically(imported, mode) {
+export async function importTransactionsAtomically(imported, mode, cloudUserId) {
+  if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
+    throw new Error('A verified cloud account identity is required for backup import.');
+  }
   if (!Array.isArray(imported)) {
     throw new TypeError('Imported transactions must be an array.');
   }
@@ -188,7 +199,7 @@ export async function importTransactionsAtomically(imported, mode) {
 
   for (const record of originalStored) {
     originalPlain.push(
-      await decryptRecord(record, userId, key)
+      await decryptRecord(record, userId, cloudUserId, key)
     );
   }
 
@@ -196,7 +207,7 @@ export async function importTransactionsAtomically(imported, mode) {
 
   for (const item of imported) {
     encryptedImported.push(
-      await encryptRecord(item, userId, key)
+      await encryptRecord(item, userId, cloudUserId, key)
     );
   }
 
