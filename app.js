@@ -41,7 +41,8 @@ import {
   resetForm,
   showTab,
   sumHTML,
-  startEdit
+  startEdit,
+  resolveSyncConflict
 } from './js/transactions.js';
 
 /* ---------- history ---------- */
@@ -51,8 +52,6 @@ import {
   configureHistory,
   renderHist
 } from './js/history.js';
-
-import { resolveSyncConflict } from './js/transactions.js';
 
 /* ---------- settings ---------- */
 
