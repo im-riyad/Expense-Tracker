@@ -522,7 +522,7 @@ export function setupSettings() {
         const pin = await requestPinWithKeypad({
           pinLength: state.auth.pinLength || 4,
           verify: async submittedPin => {
-            const submittedHash = await hashPinForBiometric(submittedPin);
+            const submittedHash = await hashPin(submittedPin, state.auth.salt);
             return submittedHash === state.auth.hash;
           }
         });
