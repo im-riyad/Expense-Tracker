@@ -178,9 +178,31 @@ export async function cancelRecoveryChallenge(challenge) {
 
 export async function redeemRecoveryChallenge(challenge) {
   requireValue(challenge, 'Recovery challenge is required.');
-  return unwrap(await getSupabaseClient().functions.invoke('encryption-recovery', {
+
+  const result = await getSupabaseClient().functions.invoke('encryption-recovery', {
     body: { action: 'redeem', token: challenge }
-  }));
+  });
+
+  if (result.error) {
+    let message = result.error.message || 'Could not restore the encryption key.';
+
+    // Preserve the safe server-side reason returned by the Edge Function.
+    try {
+      const response = result.error.context;
+      if (response && typeof response.json === 'function') {
+        const payload = await response.json();
+        if (typeof payload?.error === 'string' && payload.error.trim()) {
+          message = payload.error.trim();
+        }
+      }
+    } catch {
+      // Keep the SDK message if the response body is unavailable.
+    }
+
+    throw new Error(message);
+  }
+
+  return result.data;
 }
 
 /* ---------- account registration ---------- */
