@@ -6,13 +6,18 @@ import {
   importDataKey,
   wrapDataKeyWithPin,
   unwrapDataKeyWithPin,
-  wrapDataKeyForRecovery
+  wrapDataKeyForRecovery,
+  bioRegister,
+  bioAuth
 } from './crypto.js';
 
 import {
   createLocalKeyEnvelope,
   replaceLocalKeyEnvelope,
-  getLocalKeyEnvelope
+  getLocalKeyEnvelope,
+  createLocalBiometricEnvelope,
+  getLocalBiometricEnvelope,
+  deleteLocalBiometricEnvelope
 } from './storage/key-store.js';
 
 let activeDataKey = null;
@@ -200,6 +205,41 @@ export async function changeDataKeyPin(
   } finally {
     result.raw.fill(0);
   }
+}
+
+/* ---------- biometric unlock ---------- */
+
+export async function enableBiometricUnlock(pin, email) {
+  const localEnvelope = await getLocalKeyEnvelope();
+  if (!localEnvelope) throw new Error('The local encryption key is unavailable.');
+
+  const result = await unwrapDataKeyWithPin(localEnvelope, pin);
+  try {
+    const biometricEnvelope = await bioRegister(email, result.raw);
+    await deleteLocalBiometricEnvelope();
+    await createLocalBiometricEnvelope(biometricEnvelope);
+    return true;
+  } finally {
+    result.raw.fill(0);
+  }
+}
+
+export async function unlockDataKeyWithBiometric() {
+  const envelope = await getLocalBiometricEnvelope();
+  if (!envelope) throw new Error('Biometric unlock is not configured on this device.');
+
+  const raw = await bioAuth(envelope);
+  try {
+    activeDataKey = await importDataKey(raw);
+    return activeDataKey;
+  } finally {
+    raw.fill(0);
+  }
+}
+
+export async function disableBiometricUnlock() {
+  await deleteLocalBiometricEnvelope();
+  return true;
 }
 
 /* ---------- setup status ---------- */
