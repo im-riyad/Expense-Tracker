@@ -96,6 +96,25 @@ async function requestRecovery(user: { id: string; email?: string }) {
   });
 }
 
+async function cancelRecovery(user: { id: string }, token: string) {
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    throw new Error("The recovery challenge is invalid.");
+  }
+
+  const tokenHash = await sha256Hex(token);
+  const { data, error } = await admin
+    .from("recovery_authorizations")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("token_hash", tokenHash)
+    .is("used_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw error;
+  return json(200, { ok: true, cancelled: Boolean(data) });
+}
+
 async function redeemRecovery(user: { id: string }, token: string) {
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("The recovery link is invalid or expired.");
 
@@ -203,6 +222,9 @@ Deno.serve(async (request: Request) => {
     const user = await getAuthenticatedUser(request);
     const body = await request.json();
     if (body?.action === "request") return await requestRecovery(user);
+    if (body?.action === "cancel" && typeof body.token === "string") {
+      return await cancelRecovery(user, body.token);
+    }
     if (body?.action === "redeem" && typeof body.token === "string") {
       return await redeemRecovery(user, body.token);
     }
