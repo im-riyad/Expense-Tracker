@@ -486,20 +486,21 @@ export function setupSettings() {
       if (!enabled) {
         const oldAuth = { ...state.auth };
 
+        state.auth.bio = null;
+
+        if (!saveAuth()) {
+          state.auth = oldAuth;
+          renderSet();
+          toast('Could not update biometric setting');
+          return;
+        }
+
         try {
           await disableBiometricUnlock();
-          state.auth.bio = null;
-
-          if (!saveAuth()) {
-            state.auth = oldAuth;
-            renderSet();
-            toast('Could not update biometric setting');
-            return;
-          }
-
           toast('Biometric unlock disabled');
         } catch (error) {
           state.auth = oldAuth;
+          saveAuth();
           renderSet();
           toast(error.message || 'Could not disable biometric unlock');
         }
