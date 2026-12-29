@@ -32,7 +32,9 @@ import {
   ensureAccountProfile,
   updateAccountName,
   getCurrentUser,
-  isEmailVerified
+  isEmailVerified,
+  changeCloudEmail,
+  changeCloudPassword
 } from './cloud-auth.js';
 import { clearActiveDataKey } from './key-manager.js';
 
@@ -59,6 +61,8 @@ export function configureSettings({
 
 let profileEditing = false;
 let accountNameEditing = false;
+let emailEditing = false;
+let passwordEditing = false;
 let accountProfileLoading = false;
 
 /* ---------- settings rendering ---------- */
@@ -193,6 +197,40 @@ export function renderSet() {
         <span>Verification</span>
         <span>${auth.emailVerified ? 'Verified' : 'Check required'}</span>
       </div>
+
+      <div class="row">
+        <button class="lnk" id="editCloudEmail" type="button">Change cloud email</button>
+      </div>
+      ${emailEditing ? `
+        <div class="profile-edit-form">
+          <label for="newCloudEmail">New email address</label>
+          <input id="newCloudEmail" type="email" autocomplete="email" maxlength="254" placeholder="New email address" required>
+          <label for="emailCurrentPassword">Current cloud password</label>
+          <input id="emailCurrentPassword" type="password" autocomplete="current-password" placeholder="Confirm current password" required>
+          <div class="foot">Supabase will send a verification message. Your account email changes only after the required verification is completed.</div>
+          <div class="profile-edit-actions">
+            <button type="button" class="lnk" id="cancelCloudEmail">Cancel</button>
+            <button type="button" class="lnk" id="saveCloudEmail">Send verification</button>
+          </div>
+        </div>
+      ` : ''}
+      <div class="row">
+        <button class="lnk" id="editCloudPassword" type="button">Change cloud password</button>
+      </div>
+      ${passwordEditing ? `
+        <div class="profile-edit-form">
+          <label for="currentCloudPassword">Current cloud password</label>
+          <input id="currentCloudPassword" type="password" autocomplete="current-password" placeholder="Current password" required>
+          <label for="newCloudPassword">New cloud password</label>
+          <input id="newCloudPassword" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required>
+          <label for="confirmCloudPassword">Confirm new password</label>
+          <input id="confirmCloudPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Confirm new password" required>
+          <div class="profile-edit-actions">
+            <button type="button" class="lnk" id="cancelCloudPassword">Cancel</button>
+            <button type="button" class="lnk" id="saveCloudPassword">Update password</button>
+          </div>
+        </div>
+      ` : ''}
 
       <div class="row">
         <button class="lnk" id="signOut" type="button">
@@ -552,6 +590,82 @@ export function setupSettings() {
         accountNameEditing = false;
         renderSet();
         break;
+
+      case 'editCloudEmail':
+        emailEditing = true;
+        passwordEditing = false;
+        renderSet();
+        $('#newCloudEmail')?.focus();
+        break;
+
+      case 'cancelCloudEmail':
+        emailEditing = false;
+        renderSet();
+        break;
+
+      case 'saveCloudEmail': {
+        const email = $('#newCloudEmail')?.value.trim() || '';
+        const currentPassword = $('#emailCurrentPassword')?.value || '';
+        if (!email || !currentPassword) {
+          toast('Enter the new email and your current password');
+          return;
+        }
+
+        target.disabled = true;
+        try {
+          await changeCloudEmail(email, currentPassword);
+          emailEditing = false;
+          renderSet();
+          toast('Verification email sent. Confirm the new address to complete the change.');
+        } catch (error) {
+          target.disabled = false;
+          toast(error.message || 'Could not start the email change');
+        }
+        break;
+      }
+
+      case 'editCloudPassword':
+        passwordEditing = true;
+        emailEditing = false;
+        renderSet();
+        $('#currentCloudPassword')?.focus();
+        break;
+
+      case 'cancelCloudPassword':
+        passwordEditing = false;
+        renderSet();
+        break;
+
+      case 'saveCloudPassword': {
+        const currentPassword = $('#currentCloudPassword')?.value || '';
+        const newPassword = $('#newCloudPassword')?.value || '';
+        const confirmation = $('#confirmCloudPassword')?.value || '';
+        if (!currentPassword || !newPassword || !confirmation) {
+          toast('Complete all password fields');
+          return;
+        }
+        if (newPassword.length < 8) {
+          toast('New password must be at least 8 characters');
+          return;
+        }
+        if (newPassword !== confirmation) {
+          toast('New passwords do not match');
+          $('#confirmCloudPassword')?.focus();
+          return;
+        }
+
+        target.disabled = true;
+        try {
+          await changeCloudPassword(newPassword, currentPassword);
+          passwordEditing = false;
+          renderSet();
+          toast('Cloud password updated successfully');
+        } catch (error) {
+          target.disabled = false;
+          toast(error.message || 'Could not update cloud password');
+        }
+        break;
+      }
 
       case 'saveAccountName': {
         const input = $('#setAccountName');
