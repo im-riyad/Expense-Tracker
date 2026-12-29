@@ -52,6 +52,8 @@ import {
   renderHist
 } from './js/history.js';
 
+import { resolveSyncConflict } from './js/transactions.js';
+
 /* ---------- settings ---------- */
 
 import {
@@ -103,7 +105,8 @@ function configureModules() {
 
   configureHistory({
     sumHTML,
-    startEdit
+    startEdit,
+    onResolveConflict: resolveSyncConflict
   });
 
   configureSettings({
@@ -115,6 +118,11 @@ function configureModules() {
 }
 
 /* ---------- account data refresh ---------- */
+
+document.addEventListener('expense-sync-conflict', event => {
+  const count = Number(event.detail?.count) || 1;
+  toast(`${count} transaction ${count === 1 ? 'has' : 'have'} a sync conflict. Review it in History.`);
+});
 
 document.addEventListener('expense-data-changed', () => {
   /*
