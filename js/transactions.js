@@ -27,6 +27,8 @@ import {
   softDeleteTransaction
 } from './storage/transaction-store.js';
 
+import { syncTransactions } from './storage/cloud-sync.js';
+
 /* ---------- connected views ---------- */
 
 let renderHistory = () => {};
@@ -44,6 +46,21 @@ export function configureTransactionViews({
 
 let savingTransaction = false;
 let deletingTransaction = false;
+
+function syncAfterLocalChange() {
+  const cloudUserId = state.auth?.cloudUserId;
+  if (!cloudUserId) return;
+
+  void syncTransactions(cloudUserId).catch(error => {
+    console.warn('ExpenseTracker cloud sync deferred:', error);
+    if (
+      state.unlocked &&
+      state.auth?.cloudUserId === cloudUserId
+    ) {
+      toast('Saved on this device. Cloud sync will retry when connected.');
+    }
+  });
+}
 
 /* ---------- tab navigation ---------- */
 
@@ -438,6 +455,8 @@ export async function saveTx() {
 
     savePrefs();
 
+    syncAfterLocalChange();
+
     toast(
       `${wasEdit ? 'Updated' : 'Saved'} ${money(amount)} · ${record.cat}`
     );
@@ -547,6 +566,8 @@ async function deleteTransaction() {
     state.items = state.items.filter(
       item => item.id !== transactionId
     );
+
+    syncAfterLocalChange();
 
     toast('Deleted');
 
