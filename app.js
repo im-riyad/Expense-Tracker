@@ -34,6 +34,10 @@ import {
   bioSupported
 } from './js/crypto.js';
 
+import {
+  setupPinRecovery
+} from './js/pin-recovery.js';
+
 /* ---------- transactions ---------- */
 
 import {
@@ -194,6 +198,7 @@ async function boot() {
     /* ---------- configure authentication ---------- */
 
     setupAuth();
+    setupPinRecovery();
     setupAutoLock();
 
     /* ---------- detect biometric availability ---------- */
