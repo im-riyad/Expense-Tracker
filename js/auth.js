@@ -483,10 +483,11 @@ export function lockApp() {
 /* ---------- PIN verification ---------- */
 
 async function tryPin() {
-  if (
-    state.busy
-    || (state.prefs.lockUntil || 0) > Date.now()
-  ) {
+  if (state.busy) return;
+
+  if ((state.prefs.lockUntil || 0) > Date.now()) {
+    state.pinBuf = '';
+    updateDots();
     return checkLockout();
   }
 
