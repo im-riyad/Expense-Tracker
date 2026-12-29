@@ -87,6 +87,7 @@ export function configureAuth({ resetForm, showTab }) {
 
 let pinInitialized = false;
 let pendingEmail = '';
+let pendingRecoveryChallenge = new URL(window.location.href).searchParams.get('recovery_challenge');
 
 /* ---------- helpers ---------- */
 
@@ -1452,6 +1453,106 @@ export function setupAuth() {
   });
 
 
+  /* ---------- new-device encryption recovery ---------- */
+
+  for (const selector of ['#recoveryPin', '#recoveryPinConfirm']) {
+    $(selector).addEventListener('input', event => {
+      event.target.value = event.target.value.replace(/\\D/g, '').slice(0, 6);
+    });
+  }
+
+  $('#recoveryPinLength').addEventListener('change', () => {
+    const length = Number($('#recoveryPinLength').value) === 6 ? 6 : 4;
+    for (const selector of ['#recoveryPin', '#recoveryPinConfirm']) {
+      const input = $(selector);
+      input.maxLength = length;
+      input.value = input.value.slice(0, length);
+      input.placeholder = `Enter ${length}-digit PIN`;
+    }
+  });
+
+  $('#recoveryForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (state.busy) return;
+
+    const accountName = $('#recoveryAccountName').value.trim();
+    const displayName = $('#recoveryDisplayName').value.trim();
+    const pinLength = Number($('#recoveryPinLength').value) === 6 ? 6 : 4;
+    const pin = $('#recoveryPin').value;
+    const confirmPin = $('#recoveryPinConfirm').value;
+
+    if (!pendingRecoveryChallenge || !/^[a-f0-9]{64}$/.test(pendingRecoveryChallenge)) {
+      setMessage('#recoveryMsg', 'The recovery authorization is missing or invalid. Sign in again and request a new recovery link.');
+      return;
+    }
+    if (!validName(accountName) || !validName(displayName)) {
+      setMessage('#recoveryMsg', 'Enter a valid account name and display name.');
+      return;
+    }
+    if (!validPin(pin, pinLength) || pin !== confirmPin) {
+      setMessage('#recoveryMsg', 'Enter matching PINs with the selected number of digits.');
+      return;
+    }
+
+    const submit = $('#recoveryForm').querySelector('[type="submit"]');
+    state.busy = true;
+    submit.disabled = true;
+
+    try {
+      const user = await getCurrentUser();
+      if (!user || !isEmailVerified(user)) {
+        throw new Error('A freshly verified email session is required. Sign in again and request a new recovery link.');
+      }
+
+      if (state.auth || await hasLocalDataKey() || await hasExistingLocalData()) {
+        throw new Error('This browser already contains local account data or an encryption key. Recovery will not overwrite it. Use a clean browser profile or another device.');
+      }
+
+      const response = await redeemRecoveryChallenge(pendingRecoveryChallenge);
+      if (!response?.dataKey || response.keyVersion !== 1) {
+        throw new Error('The recovery service returned an unsupported key response.');
+      }
+
+      const salt = b64(rnd(16));
+      const hash = await hashPin(pin, salt);
+
+      await restoreDataKeyFromRecovery(response.dataKey, pin);
+
+      const recoveredAuth = {
+        name: accountName,
+        accountName,
+        displayName,
+        email: user.email,
+        salt,
+        hash,
+        pinLength,
+        createdAt: new Date().toISOString(),
+        cloudUserId: user.id
+      };
+
+      state.auth = recoveredAuth;
+      if (!saveAuth()) {
+        state.auth = null;
+        clearActiveDataKey();
+        throw new Error('Could not save this device’s account profile. The cloud account and records remain unchanged.');
+      }
+
+      pendingRecoveryChallenge = null;
+      setMessage('#recoveryMsg', 'Encryption key restored. Loading your cloud financial history…');
+      await unlock();
+
+    } catch (error) {
+      console.error('ExpenseTracker encryption recovery failed:', error);
+      setMessage(
+        '#recoveryMsg',
+        error.message || 'Recovery failed. Your cloud records and other devices were not changed.'
+      );
+    } finally {
+      state.busy = false;
+      submit.disabled = false;
+    }
+  });
+
   /* ---------- verification actions ---------- */
 
   $('#checkVerification').addEventListener(
@@ -1677,10 +1778,12 @@ export function setupAutoLock() {
 /* ---------- account initialization ---------- */
 
 export async function initializeAccount() {
-  const recoveryChallenge = new URL(window.location.href)
-    .searchParams.get('recovery_challenge');
+  const recoveryChallenge = pendingRecoveryChallenge;
 
   if (recoveryChallenge) {
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('recovery_challenge');
+    window.history.replaceState({}, document.title, cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
     try {
       const session = await getSession();
       const user = session?.user ? await getCurrentUser() : null;
