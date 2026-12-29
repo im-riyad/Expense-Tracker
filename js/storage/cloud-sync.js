@@ -3,7 +3,8 @@
 import { getSupabaseClient } from '../supabase.js';
 import { decryptData } from '../crypto.js';
 import { getActiveDataKey } from '../key-manager.js';
-import { getLocalUserId } from './transaction-store.js';
+import { state } from '../core.js';
+import { getLocalUserId, initializeTransactionStore } from './transaction-store.js';
 import { getAllByIndex, bulkPut } from './repositories.js';
 import { STORES } from './database.js';
 
@@ -130,13 +131,16 @@ function encodeLocalRecord(record, cloudUserId) {
   };
 }
 
+let activeSyncPromise = null;
+let activeSyncUserId = null;
+
 /*
  * Pull and authenticate the complete encrypted account history, reconcile
  * by revision then update timestamp, commit remote winners locally, and
  * upload the resulting encrypted snapshot. No financial fields leave the
  * browser in plaintext.
  */
-export async function syncTransactions(cloudUserId) {
+async function performSync(cloudUserId) {
   if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
     throw new Error('A verified cloud account is required for synchronization.');
   }
@@ -231,4 +235,40 @@ export async function syncTransactions(cloudUserId) {
     uploaded: rowsToUpload.length,
     total: mergedRecords.length
   };
+}
+
+export function syncTransactions(cloudUserId) {
+  if (activeSyncPromise) {
+    if (activeSyncUserId !== cloudUserId) {
+      return Promise.reject(new Error('Another cloud account synchronization is already running.'));
+    }
+    return activeSyncPromise;
+  }
+
+  activeSyncUserId = cloudUserId;
+  activeSyncPromise = performSync(cloudUserId).finally(() => {
+    activeSyncPromise = null;
+    activeSyncUserId = null;
+  });
+
+  return activeSyncPromise;
+}
+
+/* Retry deferred offline changes when connectivity returns. */
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    const cloudUserId = state.auth?.cloudUserId;
+    if (!state.unlocked || !cloudUserId) return;
+
+    void syncTransactions(cloudUserId)
+      .then(async () => {
+        if (!state.unlocked || state.auth?.cloudUserId !== cloudUserId) return;
+        const refreshed = await initializeTransactionStore(cloudUserId);
+        state.items = refreshed.transactions;
+        document.dispatchEvent(new CustomEvent('expense-data-changed'));
+      })
+      .catch(error => {
+        console.warn('ExpenseTracker reconnect sync deferred:', error);
+      });
+  });
 }
