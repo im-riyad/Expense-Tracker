@@ -419,8 +419,10 @@ export async function initializeTransactionStore(cloudUserId) {
       );
     }
 
-    // Deleted records remain encrypted in storage.
-    if (record.deletedAt != null) continue;
+    // Deleted records remain encrypted in storage. A deleted record with
+    // an unresolved sync conflict must remain visible so the user can decide
+    // whether the local deletion or cloud version should win.
+    if (record.deletedAt != null && !record.syncConflict) continue;
 
     transactions.push(
       await decryptTransaction(record, key)
@@ -526,6 +528,10 @@ export async function updateTransaction(
     throw new Error('Transaction encryption identity does not match the signed-in cloud account.');
   }
 
+  if (existing.syncConflict) {
+    throw new Error('Resolve this transaction sync conflict before editing it.');
+  }
+
   if (existing.deletedAt != null) {
     throw new Error(
       'Deleted transactions cannot be edited.'
@@ -602,6 +608,10 @@ export async function softDeleteTransaction(
 
   if (existing.cryptoUserId !== cloudUserId) {
     throw new Error('Transaction encryption identity does not match the signed-in cloud account.');
+  }
+
+  if (existing.syncConflict) {
+    throw new Error('Resolve this transaction sync conflict before deleting it.');
   }
 
   const decrypted = existing.encrypted === true
