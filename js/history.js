@@ -12,17 +12,22 @@ import {
   money
 } from './core.js';
 
+import { toast, ask, CANCEL } from './ui.js';
+
 /* ---------- connected transaction functions ---------- */
 
 let getSummaryHTML = () => '';
 let editTransaction = () => {};
+let resolveConflict = async () => {};
 
 export function configureHistory({
   sumHTML,
-  startEdit
+  startEdit,
+  onResolveConflict
 }) {
   getSummaryHTML = sumHTML;
   editTransaction = startEdit;
+  resolveConflict = onResolveConflict;
 }
 
 /* ---------- date labels ---------- */
@@ -114,6 +119,16 @@ export function renderHist() {
           ${item.type === 'income' ? '+' : '−'}${money(item.amount)}
         </span>
       </button>
+      ${item.syncConflict ? `
+        <div class="sync-conflict" style="padding:10px 12px;margin:0 0 10px;border:1px solid var(--line);border-radius:12px">
+          <strong>Conflicting edit detected</strong>
+          <small style="display:block;margin:5px 0 9px">This device and the cloud have different versions. Choose which version to keep.</small>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="lnk" data-conflict-local="${esc(item.id)}">Keep this device's edit</button>
+            <button type="button" class="lnk" data-conflict-cloud="${esc(item.id)}">Use cloud version</button>
+          </div>
+        </div>
+      ` : ''}
     `;
   }
 
@@ -143,7 +158,35 @@ export function setupHistory() {
 
   initialized = true;
 
-  $('#v-hist').addEventListener('click', event => {
+  $('#v-hist').addEventListener('click', async event => {
+    const keepLocal = event.target.closest('[data-conflict-local]');
+    const useCloud = event.target.closest('[data-conflict-cloud]');
+
+    if (keepLocal || useCloud) {
+      const id = (keepLocal || useCloud).dataset.conflictLocal
+        || (keepLocal || useCloud).dataset.conflictCloud;
+      const choice = keepLocal ? 'keep-local' : 'use-cloud';
+      const result = await ask(
+        choice === 'keep-local' ? 'Keep this device version?' : 'Use the cloud version?',
+        choice === 'keep-local'
+          ? 'Your local edit will be submitted against the latest cloud revision. If another edit happens first, it will be flagged again.'
+          : 'The saved cloud version will replace this device version. This choice cannot be undone from the conflict prompt.',
+        [
+          CANCEL,
+          { label: choice === 'keep-local' ? 'Keep local edit' : 'Use cloud version', v: true }
+        ]
+      );
+      if (result !== true) return;
+      try {
+        await resolveConflict(id, choice);
+        toast('Conflict resolved');
+      } catch (error) {
+        console.error('Transaction conflict resolution failed:', error);
+        toast(error.message || 'Could not resolve this conflict');
+      }
+      return;
+    }
+
     const transaction = event.target.closest('.tx');
 
     if (transaction) {
