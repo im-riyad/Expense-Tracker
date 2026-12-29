@@ -1683,6 +1683,23 @@ export async function initializeAccount() {
 
   if (state.auth?.cloudUserId) {
     try {
+      /*
+       * A missing session is the normal signed-out state.
+       * Do not call getUser() without a session: Supabase
+       * correctly returns "Auth session missing" in that case.
+       * Keep local data intact and show the sign-in screen.
+       */
+      const session = await getSession();
+
+      if (!session?.user) {
+        show('signIn');
+        setMessage(
+          '#siMsg',
+          'You are logged out. Sign in with the cloud account linked to this device. Your local encrypted data is preserved.'
+        );
+        return;
+      }
+
       const user = await getCurrentUser();
 
       if (!user) {
