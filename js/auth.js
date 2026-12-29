@@ -20,7 +20,8 @@ import {
   unlockDataKey,
   clearActiveDataKey,
   changeDataKeyPin,
-  hasLocalDataKey
+  hasLocalDataKey,
+  createRecoveryEnvelope
 } from './key-manager.js';
 
 import {
@@ -54,6 +55,7 @@ import {
   getCurrentUser,
   isEmailVerified,
   resendVerification,
+  uploadRecoveryEnvelope,
   signOut as cloudSignOut
 } from './cloud-auth.js';
 
@@ -61,6 +63,8 @@ import {
 
 const PENDING_SETUP_KEY = 'xt_pending_setup';
 const MIN_PASSWORD_LENGTH = 8;
+const RECOVERY_PUBLIC_KEY = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAYEAvZaMhu8rD7m0elWJduwk0gWe5lRpM0oNKK4J6+9rSe+l6o3okNGGw3ce6jeeCjcnOvY5Zq0JP7FGsu9bSCTIWl4kWPaQBXlaDBlqMweVIi0XTuW+M7htH3F1dvGmiUHXi48YSyFe0S0fhyfEw+fjg6TvHvgFBF0fXLj5TGAZa177LurSKyaULWdBw4PFmwsVtNNHM88X8QtQLbU4N9LG0WTHAB4eFZ1NG5Nxey3CAC5nRONqSJOeBMAPR52qyP2lfpdK9qPMaOFcPY8ddcPUSOhOcxTLa02fxb++0Dy49OXHagRqVRZta2ZzrfYaIGQR9Ms1G2y57jg5lWjEyKSb3wOtb51/pDSqu4g2HH9p8yU/SPZfaHAJH1uv9LBw2/hJ2QcN5bv8/BDLTXXH9M9yQxJ21lZkBQaCAm5nuzhdtmFOjohotyYLSZd881K9Vvv29m/Y0toMAlnY3+SZ3Q4RYRt9Eflph9BaIIXW/EfYBqQKFwmHClQT3N11RFn0zrqlAgMBAAE=';
+const RECOVERY_KEY_ID = 'expense-tracker-recovery-rsa3072-v1';
 
 /* ---------- integration callbacks ---------- */
 
@@ -604,6 +608,17 @@ async function completePendingSetup(user) {
     );
   }
 
+  if (!pending.recoveryEnvelope) {
+    throw new Error(
+      'The pending registration has no recovery envelope. Your existing key and data are preserved; do not reset the application.'
+    );
+  }
+
+  await uploadRecoveryEnvelope({
+    userId: user.id,
+    envelope: pending.recoveryEnvelope
+  });
+
   const previousAuth = state.auth;
 
   state.auth = {
@@ -893,6 +908,20 @@ export function setupAuth() {
           clearActiveDataKey();
         }
 
+        if (!pending.recoveryEnvelope) {
+          pending.recoveryEnvelope = await createRecoveryEnvelope(
+            pin1,
+            RECOVERY_PUBLIC_KEY,
+            RECOVERY_KEY_ID
+          );
+
+          if (!savePendingSetup(pending)) {
+            throw new Error(
+              'Could not save the recovery envelope on this device. Registration has not continued.'
+            );
+          }
+        }
+
         try {
           await resendVerification(email);
 
@@ -981,6 +1010,19 @@ export function setupAuth() {
       }
 
       await initializeDataKey(pin1);
+
+      localCredentials.recoveryEnvelope = await createRecoveryEnvelope(
+        pin1,
+        RECOVERY_PUBLIC_KEY,
+        RECOVERY_KEY_ID
+      );
+
+      if (!savePendingSetup(localCredentials)) {
+        throw new Error(
+          'Could not save the recovery envelope on this device. Cloud registration has not continued.'
+        );
+      }
+
       clearActiveDataKey();
 
       await signUp({ email, password });
