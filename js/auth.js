@@ -64,6 +64,8 @@ import {
   sendRecoveryEmailLink,
   cancelRecoveryChallenge,
   redeemRecoveryChallenge,
+  getAccountProfile,
+  ensureAccountProfile,
   signOut as cloudSignOut
 } from './cloud-auth.js';
 
@@ -761,10 +763,17 @@ async function completePendingSetup(user) {
     envelope: pending.recoveryEnvelope
   });
 
+  const cloudProfile = await ensureAccountProfile(
+    user.id,
+    pending.accountName || pending.name
+  );
+
   const previousAuth = state.auth;
 
   state.auth = {
     ...pending,
+    name: cloudProfile.accountName,
+    accountName: cloudProfile.accountName,
     email: user.email,
     cloudUserId: user.id
   };
@@ -1503,7 +1512,6 @@ export function setupAuth() {
     event.preventDefault();
     if (state.busy) return;
 
-    const accountName = $('#recoveryAccountName').value.trim();
     const displayName = $('#recoveryDisplayName').value.trim();
     const pinLength = Number($('#recoveryPinLength').value) === 6 ? 6 : 4;
     const pin = $('#recoveryPin').value;
@@ -1513,8 +1521,8 @@ export function setupAuth() {
       setMessage('#recoveryMsg', 'The recovery authorization is missing or invalid. Sign in again and request a new recovery link.');
       return;
     }
-    if (!validName(accountName) || !validName(displayName)) {
-      setMessage('#recoveryMsg', 'Enter a valid account name and display name.');
+    if (!validName(displayName)) {
+      setMessage('#recoveryMsg', 'Enter a valid display name.');
       return;
     }
     if (!validPin(pin, pinLength) || pin !== confirmPin) {
@@ -1536,6 +1544,11 @@ export function setupAuth() {
         throw new Error('This browser already contains local account data or an encryption key. Recovery will not overwrite it. Use a clean browser profile or another device.');
       }
 
+      const cloudProfile = await getAccountProfile(user.id);
+      if (!cloudProfile?.accountName) {
+        throw new Error('This cloud account has no synchronized account name yet. Sign in on the device where it was originally registered, then open Settings to synchronize the account profile.');
+      }
+
       const response = await redeemRecoveryChallenge(pendingRecoveryChallenge);
       if (!response?.dataKey || response.keyVersion !== 1) {
         throw new Error('The recovery service returned an unsupported key response.');
@@ -1547,8 +1560,8 @@ export function setupAuth() {
       await restoreDataKeyFromRecovery(response.dataKey, pin);
 
       const recoveredAuth = {
-        name: accountName,
-        accountName,
+        name: cloudProfile.accountName,
+        accountName: cloudProfile.accountName,
         displayName,
         email: user.email,
         salt,
