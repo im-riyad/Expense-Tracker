@@ -623,6 +623,30 @@ function showVerification(email) {
   show('verification');
 }
 
+function isEmailNotConfirmedError(error) {
+  return /email[_ ]not[_ ]confirmed|email not confirmed|confirm your email/i
+    .test(String(error?.message || ''));
+}
+
+function isInvalidCredentialsError(error) {
+  return /invalid[_ ]login[_ ]credentials|invalid login credentials/i
+    .test(String(error?.message || ''));
+}
+
+function showPendingRegistrationForm(pending, message) {
+  $('#suName').value = pending.accountName || pending.name || '';
+  $('#suDisplayName').value = pending.displayName || '';
+  $('#suEmail').value = pending.email || '';
+  $('#suPassword').value = '';
+  $('#suPinLength').value = String(pending.pinLength || 4);
+  $('#suPin').value = '';
+  $('#suPin2').value = '';
+  $('#suPinLength').dispatchEvent(new Event('change'));
+
+  show('setup');
+  setMessage('#suMsg', message);
+}
+
 async function completePendingSetup(user) {
   const pending = readPendingSetup();
 
@@ -1023,58 +1047,73 @@ export function setupAuth() {
           }
         }
 
+        /*
+         * Never use resend() as an account-existence check.
+         * Supabase can return HTTP 200 with an empty object for
+         * an unknown email. Authenticate first, then create only
+         * when the saved cloud credentials do not identify an
+         * existing account.
+         */
+        let loginResult = null;
+
         try {
-          await resendVerification(email);
-
-          showVerification(email);
-
-          setMessage(
-            '#verificationMsg',
-            'Registration is still pending. A new verification email has been requested. Use your original cloud password after verifying.'
-          );
-
-          return;
-
-        } catch (resendError) {
-          const resendMessage = String(
-            resendError?.message || ''
-          );
-
-          if (/user not found|not found/i.test(resendMessage)) {
-            /*
-             * The first signup may have failed before Supabase
-             * created the cloud identity. Retry signup without
-             * changing any locally persisted credentials.
-             */
-            await signUp({ email, password });
+          loginResult = await signIn({ email, password });
+        } catch (loginError) {
+          if (isEmailNotConfirmedError(loginError)) {
+            await resendVerification(email);
 
             showVerification(email);
-
             setMessage(
               '#verificationMsg',
-              'Your cloud registration has been submitted. Verify your email before continuing.'
+              'Supabase accepted the verification request. Email delivery is not confirmed; check your inbox and spam folder. If no email arrives, contact support rather than creating another account.'
             );
-
             return;
           }
 
-          if (/already confirmed|already verified/i.test(resendMessage)) {
-            const result = await signIn({ email, password });
-            const user = result.user;
-
-            if (!user || !isEmailVerified(user)) {
-              throw new Error(
-                'This email appears to be verified, but the cloud account could not be confirmed. Check your cloud password and try again.'
-              );
-            }
-
-            await completePendingSetup(user);
-            showLock();
-            return;
+          if (!isInvalidCredentialsError(loginError)) {
+            throw loginError;
           }
-
-          throw resendError;
         }
+
+        if (loginResult?.user) {
+          if (!isEmailVerified(loginResult.user)) {
+            throw new Error(
+              'The cloud account signed in but its email is not verified. Request a verification email and try again.'
+            );
+          }
+
+          await completePendingSetup(loginResult.user);
+          showLock();
+          return;
+        }
+
+        const signupResult = await signUp({ email, password });
+        const signupUser = signupResult?.user;
+
+        if (!signupUser || !Array.isArray(signupUser.identities)) {
+          throw new Error(
+            'Supabase returned an incomplete registration response. Your local setup and encryption key are preserved. Retry when the connection is stable.'
+          );
+        }
+
+        if (signupUser.identities.length === 0) {
+          throw new Error(
+            'A cloud account already exists for this email, but the password entered did not sign in to it. Use the correct cloud password or reset that account’s password. Your local setup and encryption key have been preserved.'
+          );
+        }
+
+        if (signupResult.session && isEmailVerified(signupUser)) {
+          await completePendingSetup(signupUser);
+          showLock();
+          return;
+        }
+
+        showVerification(email);
+        setMessage(
+          '#verificationMsg',
+          'Supabase created the cloud account. Verify the email before continuing.'
+        );
+        return;
       }
 
       /*
@@ -1126,13 +1165,32 @@ export function setupAuth() {
 
       clearActiveDataKey();
 
-      await signUp({ email, password });
+      const signupResult = await signUp({ email, password });
+      const signupUser = signupResult?.user;
+
+      if (!signupUser || !Array.isArray(signupUser.identities)) {
+        throw new Error(
+          'Supabase returned an incomplete registration response. Your local setup and encryption key are preserved. Please retry when the connection is stable.'
+        );
+      }
+
+      if (signupUser.identities.length === 0) {
+        throw new Error(
+          'A cloud account already exists for this email. Sign in with that account or use a different email address. Your local setup and encryption key have been preserved.'
+        );
+      }
+
+      if (signupResult.session && isEmailVerified(signupUser)) {
+        await completePendingSetup(signupUser);
+        showLock();
+        return;
+      }
 
       showVerification(email);
 
       setMessage(
         '#verificationMsg',
-        'Your account has been created. Verify your email before continuing.'
+        'Supabase created the cloud account. Verify the email before continuing.'
       );
 
     } catch (error) {
@@ -1354,7 +1412,7 @@ export function setupAuth() {
 
         setMessage(
           '#verificationMsg',
-          'A new verification email has been sent.'
+          'Supabase accepted the verification request. Email delivery is not confirmed. Check your inbox and spam folder.'
         );
 
       } catch (error) {
@@ -1571,8 +1629,6 @@ export async function initializeAccount() {
   const pending = readPendingSetup();
 
   if (pending) {
-    showVerification(pending.email);
-
     try {
       const session = await getSession();
 
@@ -1582,14 +1638,36 @@ export async function initializeAccount() {
         if (user && isEmailVerified(user)) {
           await completePendingSetup(user);
           showLock();
+          return;
+        }
+
+        if (user && !isEmailVerified(user)) {
+          showVerification(pending.email);
+          setMessage(
+            '#verificationMsg',
+            'A cloud account is present but its email is not verified. Use the resend option, then follow the verification link.'
+          );
+          return;
         }
       }
 
+      /*
+       * A local pending setup does not prove that Supabase
+       * created an account. Return to the registration form so
+       * the user can re-enter the cloud password and safely
+       * resume using the same local encryption key.
+       */
+      showPendingRegistrationForm(
+        pending,
+        'Your local registration setup is saved on this device, but the cloud account has not been confirmed. Re-enter the same password and PIN to safely resume.'
+      );
+
     } catch (error) {
-      setMessage(
-        '#verificationMsg',
-        error.message
-          || 'Registration is pending verification. Connect to the internet to check your verification status.'
+      showPendingRegistrationForm(
+        pending,
+        'Could not verify the cloud registration status: '
+          + (error.message || 'connection error')
+          + ' Your local setup and encryption key are preserved. Reconnect and retry.'
       );
     }
 
