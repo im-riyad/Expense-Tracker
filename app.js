@@ -31,10 +31,6 @@ import {
 } from './js/auth.js';
 
 import {
-  bioSupported
-} from './js/crypto.js';
-
-import {
   setupPinRecovery
 } from './js/pin-recovery.js';
 
@@ -200,21 +196,6 @@ async function boot() {
     setupAuth();
     setupPinRecovery();
     setupAutoLock();
-
-    /* ---------- detect biometric availability ---------- */
-
-    state.bioAvail = await bioSupported();
-
-    const biometricRow = document.querySelector('#suBioRow');
-    const biometricCheckbox = document.querySelector('#suBio');
-
-    if (biometricRow && biometricCheckbox) {
-      biometricRow.hidden = !state.bioAvail;
-
-      if (state.bioAvail) {
-        biometricCheckbox.checked = true;
-      }
-    }
 
     /* ---------- authenticate account ---------- */
 
