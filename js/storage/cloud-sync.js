@@ -216,9 +216,10 @@ export async function syncTransactions(cloudUserId) {
   );
 
   if (rowsToUpload.length) {
-    const uploadResult = await client
-      .from('encrypted_records')
-      .upsert(rowsToUpload, { onConflict: 'user_id,record_id' });
+    const uploadResult = await client.rpc(
+      'sync_encrypted_records',
+      { p_records: rowsToUpload }
+    );
 
     if (uploadResult.error) {
       throw new Error(uploadResult.error.message);
