@@ -406,7 +406,7 @@ export function showLock() {
   checkLockout();
 }
 
-export export async function unlock() {
+export async function unlock() {
   /*
    * Load and decrypt transactions before exposing
    * the main application.
