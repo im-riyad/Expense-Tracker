@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'expensetracker-v38';
+const CACHE_NAME = 'expensetracker-v39';
 
 const LEGACY_CACHE_NAMES = [
   'expense-v7',
@@ -30,6 +30,7 @@ const APP_FILES = [
   './js/crypto.js',
   './js/ui.js',
   './js/auth.js',
+  './js/pin-recovery.js',
   './js/cloud-auth.js',
   './js/key-manager.js',
   './js/transactions.js',
