@@ -31,6 +31,23 @@ function unwrap(result) {
 
 /* ---------- encrypted recovery envelope ---------- */
 
+
+export async function hasRecoveryEnvelope(userId) {
+  requireValue(userId, 'Cloud account identity is required.');
+
+  const result = unwrap(await getSupabaseClient()
+    .from('key_envelopes')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('envelope_type', 'recovery')
+    .eq('key_version', 1)
+    .maybeSingle());
+
+  return Boolean(result);
+}
+
+
+
 export async function uploadRecoveryEnvelope({ userId, envelope }) {
   requireValue(userId, 'Cloud account identity is required.');
   requireValue(envelope, 'Recovery envelope is required.');
