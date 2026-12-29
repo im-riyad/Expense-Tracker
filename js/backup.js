@@ -25,6 +25,8 @@ import {
   initializeTransactionStore
 } from './storage/transaction-store.js';
 
+import { syncTransactions } from './storage/cloud-sync.js';
+
 import {
   resetApplicationData
 } from './storage/reset.js';
@@ -538,6 +540,14 @@ async function importFile(file) {
     document.dispatchEvent(
       new CustomEvent('expense-data-changed')
     );
+
+    const cloudUserId = state.auth?.cloudUserId;
+    if (cloudUserId) {
+      void syncTransactions(cloudUserId).catch(error => {
+        console.warn('Imported backup cloud sync deferred:', error);
+        toast('Backup restored on this device. Cloud sync will retry when connected.');
+      });
+    }
 
   } catch (error) {
     console.error('Backup import failed:', error);
