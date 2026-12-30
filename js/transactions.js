@@ -115,6 +115,7 @@ function sums() {
 
   let todayExpense = 0;
   let monthExpense = 0;
+  let todayIncome = 0;
   let monthIncome = 0;
 
   for (const item of state.items) {
@@ -128,14 +129,21 @@ function sums() {
       if (item.date.startsWith(currentMonth)) {
         monthExpense += item.amount;
       }
-    } else if (item.type === 'income' && item.date.startsWith(currentMonth)) {
-      monthIncome += item.amount;
+    } else if (item.type === 'income') {
+      if (item.date === currentDate) {
+        todayIncome += item.amount;
+      }
+
+      if (item.date.startsWith(currentMonth)) {
+        monthIncome += item.amount;
+      }
     }
   }
 
   return {
     te: todayExpense,
     me: monthExpense,
+    ti: todayIncome,
     mi: monthIncome
   };
 }
@@ -160,35 +168,39 @@ export function sumHTML(full) {
     `;
   }
 
-  const monthName = new Date().toLocaleString('en-GB', {
-    month: 'long'
-  });
-
   return `
-    <div class="card hero">
-      <small>Spent today</small>
-
-      <div class="big">${money(summary.te)}</div>
-
-      <div class="grid3">
+    <section class="history-dashboard">
+      <div class="history-dashboard-heading">
         <div>
-          <small>${monthName} spent</small>
-          <b>${money(summary.me)}</b>
-        </div>
-
-        <div>
-          <small>${monthName} income</small>
-          <b class="g">${money(summary.mi)}</b>
-        </div>
-
-        <div>
-          <small>Net</small>
-          <b class="${net < 0 ? 'r' : 'g'}">
-            ${net < 0 ? '−' : ''}${money(Math.abs(net))}
-          </b>
+          <strong>Financial overview</strong>
+          <small>Today and this month</small>
         </div>
       </div>
-    </div>
+
+      <div class="history-metrics">
+        <div class="history-metric">
+          <small>Spent today</small>
+          <strong>${money(summary.te)}</strong>
+        </div>
+        <div class="history-metric">
+          <small>Spent this month</small>
+          <strong>${money(summary.me)}</strong>
+        </div>
+        <div class="history-metric">
+          <small>Income today</small>
+          <strong class="g">${money(summary.ti)}</strong>
+        </div>
+        <div class="history-metric">
+          <small>Income this month</small>
+          <strong class="g">${money(summary.mi)}</strong>
+        </div>
+        <div class="history-metric net-metric">
+          <small>Net this month</small>
+          <strong class="${net < 0 ? 'r' : 'g'}">${net < 0 ? '−' : ''}${money(Math.abs(net))}</strong>
+          <small>Monthly income minus monthly expenses</small>
+        </div>
+      </div>
+    </section>
   `;
 }
 
