@@ -55,6 +55,23 @@ function dayLabel(date) {
   });
 }
 
+/* ---------- immutable timestamp formatting ---------- */
+
+function formatTime(value) {
+  const timestamp = Number(value);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Time unavailable';
+
+  return new Date(timestamp).toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+}
+
+function transactionTime(item) {
+  return formatTime(item.recordedAt || item.createdAt || item.ts);
+}
+
 /* ---------- history rendering ---------- */
 
 export function renderHist() {
@@ -125,6 +142,7 @@ export function renderHist() {
             <span class="mid">
               <b>${esc(item.person)} · ${esc(item.note || item.cat)}</b>
               <small>${item.direction === 'i-owe' ? 'I owe' : 'Owed to me'} · ${esc(item.cat)}</small>
+            <small class="tx-time">Recorded ${esc(transactionTime(item))}</small>
             </span>
             <span class="a ${item.direction === 'i-owe' ? 'debt-out' : 'debt-in'}">${money(remaining)}</span>
           </button>
@@ -135,7 +153,7 @@ export function renderHist() {
           ${(item.repayments || []).length ? `
             <details class="repayment-history">
               <summary>Repayment history (${item.repayments.length})</summary>
-              ${item.repayments.slice().sort((a,b) => String(b.date).localeCompare(String(a.date)) || Number(b.ts || 0) - Number(a.ts || 0)).map(payment => `<div><span>${esc(payment.date)} · ${esc(payment.method)}</span><strong>${money(payment.amount)}</strong></div>`).join('')}
+              ${item.repayments.slice().sort((a,b) => String(b.date).localeCompare(String(a.date)) || Number(b.ts || 0) - Number(a.ts || 0)).map(payment => `<div><span>${esc(payment.date)} · ${esc(formatTime(payment.ts))} · ${esc(payment.method)}</span><strong>${money(payment.amount)}</strong></div>`).join('')}
             </details>
           ` : ''}
           ${item.syncConflict ? `
@@ -157,6 +175,7 @@ export function renderHist() {
           <span class="mid">
             <b>${esc(item.note || item.cat)}</b>
             <small>${esc(item.cat)} · ${esc(item.method)}</small>
+            <small class="tx-time">Recorded ${esc(transactionTime(item))}</small>
           </span>
           <span class="a ${item.type}">
             ${item.type === 'income' ? '+' : '−'}${money(item.amount)}
