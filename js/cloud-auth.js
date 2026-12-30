@@ -550,3 +550,69 @@ export function onAuthStateChange(callback) {
 
   return data.subscription;
 }
+
+
+/* ---------- permanent cloud account deletion ---------- */
+
+export async function deleteCloudAccount(password, expectedUserId, expectedEmail) {
+  requireValue(password, 'Enter your cloud password.');
+  requireValue(expectedUserId, 'The linked cloud account identity is unavailable.');
+  const email = normalizeEmail(expectedEmail);
+  requireValue(email, 'The linked cloud email is unavailable.');
+
+  const client = getSupabaseClient();
+  const signedIn = unwrap(await client.auth.signInWithPassword({ email, password }));
+  if (
+    !signedIn.user ||
+    signedIn.user.id !== expectedUserId ||
+    normalizeEmail(signedIn.user.email) !== email ||
+    !isEmailVerified(signedIn.user)
+  ) {
+    throw new Error('Cloud password authentication did not match this verified account.');
+  }
+
+  const response = await fetch(
+    'https://ybaqmyftietojhyecdos.supabase.co/functions/v1/delete-account',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': 'sb_publishable_W1vw2wMmuLlbe2AYJpBWKg_BbnSdNR2',
+        'Authorization': `Bearer ${signedIn.session.access_token}`
+      },
+      body: JSON.stringify({ action: 'delete' })
+    }
+  );
+
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || payload?.ok !== true || payload?.deleted !== true) {
+    throw new Error(
+      typeof payload?.error === 'string'
+        ? payload.error
+        : `Account deletion service failed (HTTP ${response.status}). Local data was preserved.`
+    );
+  }
+
+  // Auth user has already been deleted server-side. Clear the local SDK session.
+  await client.auth.signOut({ scope: 'local' }).catch(() => {});
+  return true;
+}
+
+export async function wasCloudAccountDeleted(userId) {
+  if (!userId) return false;
+  const response = await fetch(
+    'https://ybaqmyftietojhyecdos.supabase.co/functions/v1/delete-account',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': 'sb_publishable_W1vw2wMmuLlbe2AYJpBWKg_BbnSdNR2'
+      },
+      body: JSON.stringify({ action: 'status', userId })
+    }
+  );
+
+  if (!response.ok) throw new Error('Could not verify account deletion status.');
+  const payload = await response.json();
+  return payload?.ok === true && payload.deleted === true;
+}
