@@ -83,7 +83,7 @@ export async function deleteAccountFlow() {
   if (password === null) return;
 
   const proceed = window.confirm(
-    'PERMANENT ACCOUNT DELETION\n\nThis permanently deletes your cloud account, cloud financial records, account profile, recovery information and this device’s local encrypted data. Other devices will erase their local copies when they next reconnect to ExpenseTracker. Devices that remain offline may retain encrypted local data until they reconnect.\n\nThis cannot be undone. Continue?'
+    'PERMANENT ACCOUNT DELETION\n\nThis permanently deletes your cloud account, cloud financial records, account profile, recovery information and this device’s local encrypted data. Other devices will erase their local copies when they next open ExpenseTracker while online. Devices that remain offline may retain encrypted local data until they reconnect and reopen the app.\n\nThis cannot be undone. Continue?'
   );
   if (!proceed) return;
 
