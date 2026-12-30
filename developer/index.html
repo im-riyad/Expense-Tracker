@@ -114,6 +114,7 @@
     <nav class="main-nav" aria-label="Developer sections">
       <button class="nav-button active" type="button" data-section="overviewSection">Overview</button>
       <button class="nav-button" type="button" data-section="feedbackSection">Feedback Manager</button>
+      <button class="nav-button" type="button" data-section="monitoringSection">Application Monitoring</button>
     </nav>
     <section id="overviewSection">
       <div class="section-intro"><div class="eyebrow">System overview</div><h2>At a glance</h2><p class="sub">Live counts from Supabase. Financial transaction contents are never displayed here.</p></div>
@@ -130,6 +131,22 @@
         <div class="panel overview-note"><div class="panel-head"><h2>Privacy boundary</h2></div><div class="detail"><p>This workspace shows operational metadata only. It does not expose users’ expenses, income, debts, repayment details, encryption keys or passwords.</p></div></div>
       </div>
       <button class="btn" id="refreshOverview" type="button">Refresh overview</button>
+    </section>
+    <section id="monitoringSection" hidden>
+      <div class="section-intro"><div class="eyebrow">Application health</div><h2>Application Monitoring</h2><p class="sub">Privacy-preserving operational events from signed-in app sessions. No financial content or credentials are collected.</p></div>
+      <div id="monitoringStatus" class="statusline" role="status" aria-live="polite" hidden></div>
+      <div class="metric-grid">
+        <article class="metric-card"><span>Events · last 24 hours</span><strong id="monitor24h">—</strong></article>
+        <article class="metric-card"><span>Events · last 7 days</span><strong id="monitor7d">—</strong></article>
+        <article class="metric-card"><span>JavaScript runtime errors</span><strong id="monitorRuntime">—</strong></article>
+        <article class="metric-card"><span>Unhandled rejections</span><strong id="monitorRejections">—</strong></article>
+        <article class="metric-card"><span>Sync failures</span><strong id="monitorSync">—</strong></article>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Recent operational events</h2><button class="btn small" id="refreshMonitoring" type="button">Refresh</button></div>
+        <div class="feedback-list" id="monitoringEvents"><div class="empty">No monitoring events loaded.</div></div>
+      </div>
+      <p class="sub" style="margin-top:12px">Service-worker failures are included in the recent event list. Event records include app version, broad browser/device category, event type and a sanitized error class only.</p>
     </section>
     <section id="feedbackSection" hidden>
       <div class="section-intro"><div class="eyebrow">Support operations</div><h2>Feedback Manager</h2><p class="sub">Review suggestions and problem reports submitted from ExpenseTracker.</p></div>
