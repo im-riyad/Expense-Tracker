@@ -1464,3 +1464,43 @@ details summary::-webkit-details-marker {
   .history-filter-grid { gap: 7px; }
   .history-filters input, .history-filters select { font-size: 13px; padding: 0 7px; }
 }
+
+
+/* FILTERED HISTORY REPORT */
+.history-report {
+  background: var(--card);
+  border-radius: 14px;
+  padding: 13px;
+  margin: 12px 0;
+}
+.history-report-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 10px;
+}
+.history-report-heading strong { font-size: 15px; }
+.history-report-heading small,
+.history-report-footnote { color: var(--muted); font-size: 11px; }
+.history-report-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.history-report-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: var(--bg);
+}
+.history-report-card small { color: var(--muted); font-size: 11px; }
+.history-report-card strong {
+  font-size: clamp(15px, 4vw, 18px);
+  overflow-wrap: anywhere;
+}
+.history-report-card .g { color: var(--green); }
+.history-report-card .r { color: var(--red); }
+.history-report-footnote { display: block; margin-top: 9px; }
