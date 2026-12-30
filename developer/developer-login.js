@@ -110,6 +110,35 @@ async function loadOverview() {
   }
 }
 
+function formatBytes(value) {
+  const bytes = Number(value);
+  if (!Number.isFinite(bytes) || bytes < 0) return 'Unavailable';
+  if (bytes === 0) return '0 bytes';
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const amount = bytes / (1024 ** index);
+  return amount.toFixed(index === 0 ? 0 : 2) + ' ' + units[index];
+}
+
+async function loadCloudStorage() {
+  const status = $('cloudStorageStatus');
+  status.hidden = true;
+  try {
+    const data = await api('cloud_storage_metrics');
+    const m = data.metrics;
+    $('cloudDatabaseSize').textContent = formatBytes(m.databaseSizeBytes);
+    $('cloudRecordsSize').textContent = formatBytes(m.encryptedRecordsSizeBytes);
+    $('cloudObjectCount').textContent = Number(m.storageObjectsCount).toLocaleString();
+    $('cloudObjectSize').textContent = formatBytes(m.storageObjectsSizeBytes);
+    $('cloudMeasuredAt').textContent = 'Measured ' + formatDate(data.measuredAt);
+  } catch (error) {
+    status.textContent = error.message;
+    status.hidden = false;
+    status.style.background = '#fff1f2';
+    status.style.color = '#9f1239';
+  }
+}
+
 async function loadMonitoring() {
   const status = $('monitoringStatus');
   status.hidden = true;
@@ -156,6 +185,7 @@ function activateSection(sectionId) {
   if (sectionId === 'overviewSection') loadOverview();
   if (sectionId === 'feedbackSection') loadFeedback().catch(error => showAppStatus(error.message, true));
   if (sectionId === 'monitoringSection') loadMonitoring();
+  if (sectionId === 'cloudStorageSection') loadCloudStorage();
 }
 
 function renderFeedbackItems(items, append = false) {
@@ -290,6 +320,7 @@ document.querySelectorAll('.nav-button').forEach(button => {
 });
 $('refreshOverview').addEventListener('click', loadOverview);
 $('refreshMonitoring').addEventListener('click', loadMonitoring);
+$('refreshCloudStorage').addEventListener('click', loadCloudStorage);
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
