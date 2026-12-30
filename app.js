@@ -46,6 +46,7 @@ import {
   showTab,
   sumHTML,
   startEdit,
+  startRepayment,
   resolveSyncConflict
 } from './js/transactions.js';
 
@@ -109,6 +110,7 @@ function configureModules() {
   configureHistory({
     sumHTML,
     startEdit,
+    startRepayment,
     onResolveConflict: resolveSyncConflict
   });
 
