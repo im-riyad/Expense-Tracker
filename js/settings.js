@@ -429,8 +429,19 @@ export function renderSet() {
       <div class="settings-credits-title">ExpenseTracker</div>
       <p>Designed &amp; developed by <strong>Md. Walid Hassan Riyad</strong>.</p>
       <div class="settings-credits-links">
-        <a href="https://github.com/im-riyad" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://walidhassanriyad.swe.bd" target="_blank" rel="noopener noreferrer">Portfolio</a>
+        <a href="https://github.com/im-riyad" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.55.1.76-.24.76-.54v-2.08c-3.1.67-3.76-1.32-3.76-1.32-.5-1.28-1.23-1.62-1.23-1.62-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15 1 .1.75 2.05 3.6 1.42.1-.72.39-1.22.7-1.5-2.47-.28-5.07-1.24-5.07-5.5 0-1.22.44-2.21 1.15-2.99-.12-.28-.5-1.42.11-2.95 0 0 .94-.3 3.05 1.14a10.6 10.6 0 0 1 5.55 0c2.11-1.44 3.05-1.14 3.05-1.14.61 1.53.23 2.67.11 2.95.72.78 1.15 1.77 1.15 2.99 0 4.27-2.6 5.21-5.08 5.49.4.35.75 1.02.75 2.06v3.06c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a href="https://walidhassanriyad.swe.bd" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>
+          </svg>
+          <span>Portfolio</span>
+        </a>
       </div>
       <small>© ${new Date().getFullYear()} Walid Hassan Riyad</small>
     </footer>
