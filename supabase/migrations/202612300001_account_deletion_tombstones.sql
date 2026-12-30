@@ -4,7 +4,10 @@
 
 CREATE TABLE IF NOT EXISTS public.account_deletion_tombstones (
   user_id uuid PRIMARY KEY,
-  deleted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+  status text NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'completed')),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  completed_at timestamptz
 );
 
 ALTER TABLE public.account_deletion_tombstones ENABLE ROW LEVEL SECURITY;
