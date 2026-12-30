@@ -220,8 +220,155 @@ async function loadUserAnalytics() {
   }
 }
 
+
+const developmentKinds = {
+  roadmap: { title:"Roadmap items", singular:"roadmap item", fields:[
+    ["title","Title","text",true],["description","Description","textarea",false],
+    ["status","Status","select",true,["planned","in_progress","blocked","completed","cancelled"]],
+    ["priority","Priority","select",true,["low","normal","high","urgent"]],
+    ["category","Category","select",true,["feature","improvement","maintenance","security","infrastructure","documentation"]],
+    ["target_version","Target version","text",false],["sort_order","Sort order","number",false]
+  ]},
+  issue: { title:"Engineering issues", singular:"issue", fields:[
+    ["title","Title","text",true],["description","Description","textarea",false],
+    ["status","Status","select",true,["open","investigating","fixed","wont_fix"]],
+    ["severity","Severity","select",true,["low","normal","high","critical"]],
+    ["source_feedback_id","Linked feedback ID (optional)","number",false]
+  ]},
+  release: { title:"Release history", singular:"release", fields:[
+    ["version","Version","text",true],["title","Release title","text",true],
+    ["summary","Release notes","textarea",false],["status","Status","select",true,["draft","published"]]
+  ]},
+  note: { title:"Private developer notes", singular:"note", fields:[
+    ["title","Title","text",true],["body","Note","textarea",true],
+    ["note_type","Note type","select",true,["general","technical","decision","todo"]],
+    ["pinned","Pin this note","checkbox",false]
+  ]}
+};
+let activeDevelopmentKind = "roadmap";
+let editingDevelopmentId = null;
+let developmentItems = [];
+
+function developmentLabel(value) {
+  return String(value ?? "").replaceAll("_"," ").replace(/\b\w/g, c => c.toUpperCase());
+}
+function showDevelopmentStatus(message, isError=false) {
+  const el=$("developmentStatus");
+  el.textContent=message;
+  el.hidden=!message;
+  el.style.background=isError?"#fff1f2":"#eef2ff";
+  el.style.color=isError?"#9f1239":"#3730a3";
+}
+function resetDevelopmentForm() {
+  editingDevelopmentId=null;
+  $("developmentFormTitle").textContent="Add "+developmentKinds[activeDevelopmentKind].singular;
+  renderDevelopmentForm({});
+}
+function renderDevelopmentForm(item={}) {
+  const config=developmentKinds[activeDevelopmentKind];
+  const formEl=$("developmentForm");
+  formEl.innerHTML=config.fields.map(([key,label,type,required,options])=>{
+    if(type==="select") return '<label>'+escapeHTML(label)+'<select name="'+key+'" '+(required?'required':'')+'>'+
+      options.map(option=>'<option value="'+option+'" '+((item[key]??(key==="status"?(activeDevelopmentKind==="release"?"draft":activeDevelopmentKind==="issue"?"open":"planned"):key==="priority"?"normal":key==="category"?"feature":key==="severity"?"normal":key==="note_type"?"general":""))===option?'selected':'')+'>'+escapeHTML(developmentLabel(option))+'</option>').join('')+'</select></label>';
+    if(type==="checkbox") return '<label class="checkline"><input type="checkbox" name="'+key+'" '+(item[key]?'checked':'')+'> '+escapeHTML(label)+'</label>';
+    if(type==="textarea") return '<label>'+escapeHTML(label)+'<textarea name="'+key+'" '+(required?'required':'')+'>'+escapeHTML(item[key]||'')+'</textarea></label>';
+    return '<label>'+escapeHTML(label)+'<input name="'+key+'" type="'+type+'" '+(required?'required':'')+
+      (type==="number"?' step="1"':'')+' value="'+escapeHTML(item[key]??(key==="sort_order"?0:""))+'"></label>';
+  }).join('')+
+  '<div class="dev-form-actions"><button class="btn primary" type="submit">'+(editingDevelopmentId?'Save changes':'Add '+escapeHTML(config.singular))+'</button>'+
+  (editingDevelopmentId?'<button class="btn" id="cancelDevelopmentEdit" type="button">Cancel</button>':'')+'</div>';
+  const cancel=$("cancelDevelopmentEdit");
+  if(cancel) cancel.addEventListener("click",resetDevelopmentForm);
+}
+function renderDevelopmentRecords() {
+  const target=$("developmentRecords");
+  if(!developmentItems.length){target.innerHTML='<div class="empty">No '+escapeHTML(developmentKinds[activeDevelopmentKind].title.toLowerCase())+' yet. Add the first record using the form.</div>';return;}
+  target.innerHTML=developmentItems.map(item=>{
+    const title=activeDevelopmentKind==="release"?(item.version+" · "+item.title):item.title;
+    const body=activeDevelopmentKind==="note"?item.body:activeDevelopmentKind==="release"?item.summary:item.description;
+    const meta=[];
+    if(item.status) meta.push(developmentLabel(item.status));
+    if(item.priority) meta.push("Priority: "+developmentLabel(item.priority));
+    if(item.severity) meta.push("Severity: "+developmentLabel(item.severity));
+    if(item.category) meta.push(developmentLabel(item.category));
+    if(item.note_type) meta.push(developmentLabel(item.note_type));
+    if(item.target_version) meta.push("Target "+item.target_version);
+    if(item.source_feedback_id) meta.push("Feedback #"+item.source_feedback_id);
+    if(item.pinned) meta.push("Pinned");
+    meta.push(formatDate(item.updated_at||item.created_at));
+    return '<article class="dev-record"><div class="item-top"><strong>'+escapeHTML(title)+'</strong><span class="pill">#'+item.id+'</span></div>'+
+      (body?'<p>'+escapeHTML(body)+'</p>':'')+'<div class="dev-record-meta">'+meta.map(x=>'<span>'+escapeHTML(x)+'</span>').join('')+'</div>'+
+      '<div class="dev-record-actions"><button class="btn small" type="button" data-dev-edit="'+item.id+'">Edit</button><button class="btn small" type="button" data-dev-delete="'+item.id+'">Delete</button></div></article>';
+  }).join('');
+}
+async function loadDevelopment() {
+  showDevelopmentStatus("");
+  $("developmentRecords").innerHTML='<div class="empty">Loading…</div>';
+  try {
+    const data=await api("development_list",{kind:activeDevelopmentKind});
+    developmentItems=data.items||[];
+    $("developmentListTitle").textContent=developmentKinds[activeDevelopmentKind].title;
+    renderDevelopmentRecords();
+  } catch(error) {
+    $("developmentRecords").innerHTML='<div class="empty">'+escapeHTML(error.message)+'</div>';
+    showDevelopmentStatus(error.message,true);
+  }
+}
+async function saveDevelopment(event) {
+  event.preventDefault();
+  const formEl=$("developmentForm");
+  const submit=formEl.querySelector('button[type="submit"]');
+  submit.disabled=true;
+  const item={};
+  for(const [key,,type] of developmentKinds[activeDevelopmentKind].fields){
+    const control=formEl.elements.namedItem(key);
+    if(type==="checkbox") item[key]=control.checked;
+    else if(type==="number") item[key]=control.value===""?null:Number(control.value);
+    else item[key]=control.value;
+  }
+  try {
+    await api("development_save",{kind:activeDevelopmentKind,id:editingDevelopmentId||undefined,item});
+    showDevelopmentStatus(developmentKinds[activeDevelopmentKind].singular+" saved.");
+    resetDevelopmentForm();
+    await loadDevelopment();
+  } catch(error){showDevelopmentStatus(error.message,true);}
+  finally {if(submit.isConnected) submit.disabled=false;}
+}
+async function changeDevelopmentKind(kind) {
+  if(!developmentKinds[kind]) return;
+  activeDevelopmentKind=kind;
+  document.querySelectorAll(".dev-tab").forEach(button=>button.classList.toggle("active",button.dataset.kind===kind));
+  resetDevelopmentForm();
+  await loadDevelopment();
+}
+$("developmentForm").addEventListener("submit",saveDevelopment);
+$("developmentRecords").addEventListener("click",async event=>{
+  const edit=event.target.closest("[data-dev-edit]");
+  const remove=event.target.closest("[data-dev-delete]");
+  if(edit){
+    const item=developmentItems.find(row=>row.id===Number(edit.dataset.devEdit));
+    if(!item)return;
+    editingDevelopmentId=item.id;
+    $("developmentFormTitle").textContent="Edit "+developmentKinds[activeDevelopmentKind].singular+" #"+item.id;
+    renderDevelopmentForm(item);
+    $("developmentForm").scrollIntoView({behavior:"smooth",block:"start"});
+  } else if(remove){
+    const id=Number(remove.dataset.devDelete);
+    if(!Number.isSafeInteger(id)||!confirm("Delete this "+developmentKinds[activeDevelopmentKind].singular+" permanently?"))return;
+    remove.disabled=true;
+    try{
+      await api("development_delete",{kind:activeDevelopmentKind,id});
+      showDevelopmentStatus("Record deleted.");
+      if(editingDevelopmentId===id) resetDevelopmentForm();
+      await loadDevelopment();
+    }catch(error){showDevelopmentStatus(error.message,true);remove.disabled=false;}
+  }
+});
+document.querySelectorAll(".dev-tab").forEach(button=>button.addEventListener("click",()=>changeDevelopmentKind(button.dataset.kind)));
+$("refreshDevelopment").addEventListener("click",loadDevelopment);
+
 function activateSection(sectionId) {
-  ['overviewSection', 'feedbackSection', 'monitoringSection', 'cloudStorageSection', 'userAnalyticsSection'].forEach(id => {
+  ['overviewSection', 'feedbackSection', 'monitoringSection', 'cloudStorageSection', 'userAnalyticsSection', 'developmentSection'].forEach(id => {
     $(id).hidden = id !== sectionId;
   });
   document.querySelectorAll('.nav-button').forEach(button => {
@@ -232,6 +379,7 @@ function activateSection(sectionId) {
   if (sectionId === 'monitoringSection') loadMonitoring();
   if (sectionId === 'cloudStorageSection') loadCloudStorage();
   if (sectionId === 'userAnalyticsSection') loadUserAnalytics();
+  if (sectionId === 'developmentSection') loadDevelopment();
 }
 
 function renderFeedbackItems(items, append = false) {
