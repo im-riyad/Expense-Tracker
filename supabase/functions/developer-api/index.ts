@@ -163,6 +163,23 @@ Deno.serve(async (request: Request) => {
       return json(200, { ok: true, metrics, warnings });
     }
 
+    if (action === "cloud_storage_metrics") {
+      const { data, error } = await admin.rpc("developer_cloud_storage_metrics");
+      if (error) throw error;
+      const metrics = Array.isArray(data) ? data[0] : data;
+      if (!metrics) throw new Error("Cloud storage metrics were not returned.");
+      return json(200, {
+        ok: true,
+        metrics: {
+          databaseSizeBytes: Number(metrics.database_size_bytes ?? 0),
+          encryptedRecordsSizeBytes: Number(metrics.encrypted_records_size_bytes ?? 0),
+          storageObjectsCount: Number(metrics.storage_objects_count ?? 0),
+          storageObjectsSizeBytes: Number(metrics.storage_objects_size_bytes ?? 0)
+        },
+        measuredAt: new Date().toISOString()
+      });
+    }
+
     if (action === "monitoring_data") {
       const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
