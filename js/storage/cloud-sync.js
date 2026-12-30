@@ -7,6 +7,7 @@ import { state } from '../core.js';
 import { getLocalUserId, initializeTransactionStore } from './transaction-store.js';
 import { getAllByIndex } from './repositories.js';
 import { STORES, openDatabase, transactionDone } from './database.js';
+import { recordMonitoringEvent } from '../monitoring.js';
 
 const STORE = STORES.TRANSACTIONS;
 
@@ -460,6 +461,10 @@ export function syncTransactions(cloudUserId) {
     let queued;
     queued = activeSyncPromise
       .then(() => performSync(cloudUserId))
+      .catch(error => {
+        void recordMonitoringEvent('sync_failure', error);
+        throw error;
+      })
       .finally(() => {
         if (activeSyncPromise === queued) {
           activeSyncPromise = null;
@@ -473,7 +478,12 @@ export function syncTransactions(cloudUserId) {
 
   activeSyncUserId = cloudUserId;
   let initial;
-  initial = performSync(cloudUserId).finally(() => {
+  initial = performSync(cloudUserId)
+    .catch(error => {
+      void recordMonitoringEvent('sync_failure', error);
+      throw error;
+    })
+    .finally(() => {
     if (activeSyncPromise === initial) {
       activeSyncPromise = null;
       activeSyncUserId = null;
