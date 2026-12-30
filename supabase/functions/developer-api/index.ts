@@ -212,6 +212,78 @@ Deno.serve(async (request: Request) => {
       });
     }
 
+    if (action === "user_account_analytics") {
+      const now = Date.now();
+      const since30d = new Date(now - 30 * 24 * 60 * 60 * 1000);
+      const since7d = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const since30dIso = since30d.toISOString();
+      const [analyticsResult, deletionResult] = await Promise.all([
+        admin.from("app_analytics_events")
+          .select("user_id, event_type, feature_key, browser_family, device_type, created_at")
+          .gte("created_at", since30dIso)
+          .order("created_at", { ascending: false })
+          .limit(10000),
+        admin.from("account_deletion_tombstones")
+          .select("created_at", { count: "exact", head: true })
+          .gte("created_at", since30dIso)
+      ]);
+      if (analyticsResult.error) throw analyticsResult.error;
+      if (deletionResult.error) throw deletionResult.error;
+      const events = analyticsResult.data || [];
+      const sessions = events.filter(item => item.event_type === "app_session");
+      const features = events.filter(item => item.event_type === "feature_used");
+      const uniqueCount = rows => new Set(rows.map(item => item.user_id)).size;
+      const daily = new Map();
+      for (let offset = 29; offset >= 0; offset--) {
+        const date = new Date(now - offset * 86400000).toISOString().slice(0, 10);
+        daily.set(date, { registrations: 0, sessions: 0 });
+      }
+      let page = 1;
+      let totalUsers = 0;
+      let moreUsers = true;
+      while (moreUsers && page <= 100) {
+        const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+        if (error) throw error;
+        const users = data?.users || [];
+        if (page === 1) totalUsers = data?.total ?? users.length;
+        for (const account of users) {
+          const slot = daily.get(account.created_at?.slice(0, 10));
+          if (slot) slot.registrations++;
+        }
+        moreUsers = users.length === 1000;
+        page++;
+      }
+      for (const event of sessions) {
+        const slot = daily.get(event.created_at?.slice(0, 10));
+        if (slot) slot.sessions++;
+      }
+      const countBy = (rows, key) => {
+        const counts = new Map();
+        for (const row of rows) {
+          const value = String(row[key] || "unknown");
+          counts.set(value, (counts.get(value) || 0) + 1);
+        }
+        return [...counts.entries()].map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count);
+      };
+      return json(200, {
+        ok: true,
+        metrics: {
+          registeredUsers: totalUsers,
+          activeAccounts7d: uniqueCount(sessions.filter(item => item.created_at >= since7d)),
+          activeAccounts30d: uniqueCount(sessions),
+          sessions30d: sessions.length,
+          featureEvents30d: features.length,
+          deletedAccounts30d: deletionResult.count ?? 0
+        },
+        registrationsByDay: [...daily.entries()].map(([date, values]) => ({ date, count: values.registrations })),
+        sessionsByDay: [...daily.entries()].map(([date, values]) => ({ date, count: values.sessions })),
+        browsers: countBy(sessions, "browser_family"),
+        devices: countBy(sessions, "device_type"),
+        features: countBy(features, "feature_key")
+      });
+    }
+
     if (action === "feedback_list") {
       const requestedLimit = Number(body.limit);
       const requestedOffset = Number(body.offset);
