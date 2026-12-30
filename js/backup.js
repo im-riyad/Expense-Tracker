@@ -26,6 +26,7 @@ import {
 } from './storage/transaction-store.js';
 
 import { syncTransactions } from './storage/cloud-sync.js';
+import { recordProductAnalytics } from './monitoring.js';
 
 import {
   resetApplicationData
@@ -152,11 +153,11 @@ export async function exportJSON() {
       { type: 'application/json;charset=utf-8' }
     );
 
-    await out(
+    if (await out(
       blob,
       `ExpenseTracker-backup-${today()}.json`,
       'Readable JSON backup downloaded'
-    );
+    )) void recordProductAnalytics('feature_used', 'backup_export');
 
   } catch (error) {
     console.error('JSON backup failed:', error);
@@ -223,11 +224,11 @@ export async function exportCSV() {
       { type: 'text/csv;charset=utf-8' }
     );
 
-    await out(
+    if (await out(
       blob,
       `ExpenseTracker-${today()}.csv`,
       'Readable CSV export downloaded'
-    );
+    )) void recordProductAnalytics('feature_used', 'backup_export');
 
   } catch (error) {
     console.error('CSV export failed:', error);
@@ -561,6 +562,7 @@ async function importFile(file) {
       choice,
       state.auth?.cloudUserId
     );
+    void recordProductAnalytics('feature_used', 'backup_import');
 
     const storage = await initializeTransactionStore(
       state.auth?.cloudUserId
