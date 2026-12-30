@@ -1445,3 +1445,22 @@ details summary::-webkit-details-marker {
     font-size: 12px;
   }
 }
+
+
+/* HISTORY FILTERS */
+.history-filters { background: var(--card); border-radius: 14px; padding: 13px; margin: 18px 0 12px; }
+.history-filters-heading { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }
+.history-filters-heading strong { font-size: 15px; }
+.history-filters-heading small, .history-filter-grid label span { color: var(--muted); font-size: 12px; }
+.history-filters input, .history-filters select { width: 100%; min-width: 0; min-height: 42px; border: 0; border-radius: 10px; background: var(--bg); color: var(--text); padding: 0 10px; outline: none; }
+.history-filters input:focus, .history-filters select:focus { box-shadow: 0 0 0 2px var(--accent); }
+.history-filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 9px; }
+.history-filter-grid label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.history-filter-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.history-filter-actions .primary { width: auto; min-height: 40px; margin: 0; padding: 0 15px; font-size: 14px; }
+.history-filter-actions .link { min-height: 40px; font-size: 14px; }
+@media (max-width: 360px) {
+  .history-filters { padding: 10px; }
+  .history-filter-grid { gap: 7px; }
+  .history-filters input, .history-filters select { font-size: 13px; padding: 0 7px; }
+}
