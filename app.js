@@ -16,7 +16,7 @@ import {
 import { initializeTransactionStore } from './js/storage/transaction-store.js';
 
 import { bioSupported } from './js/crypto.js';
-import { initializeMonitoring, recordMonitoringEvent } from './js/monitoring.js';
+import { initializeMonitoring, recordMonitoringEvent, recordProductAnalytics } from './js/monitoring.js';
 
 /* ---------- UI ---------- */
 
@@ -219,6 +219,7 @@ async function boot() {
 
     await initializeAccount();
     initializeMonitoring();
+    void recordProductAnalytics('app_session');
 
     console.info(
       'ExpenseTracker authentication initialization completed.'
