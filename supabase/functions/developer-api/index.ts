@@ -213,8 +213,20 @@ Deno.serve(async (request: Request) => {
         { headers }
       );
       if (!subscriptionResponse.ok) {
-        console.error("Supabase billing subscription lookup failed:", subscriptionResponse.status);
-        return json(200, { ok: true, available: false, reason: "Could not read the current billing cycle. Check the scoped Management API token and organization slug." });
+        const errorBody = await subscriptionResponse.text();
+        let errorDetail = "";
+        try {
+          const parsed = JSON.parse(errorBody);
+          errorDetail = String(parsed.message || parsed.error || parsed.msg || "");
+        } catch {
+          errorDetail = errorBody.slice(0, 240);
+        }
+        console.error("Supabase billing subscription lookup failed:", subscriptionResponse.status, errorDetail);
+        return json(200, {
+          ok: true,
+          available: false,
+          reason: `Billing API returned HTTP ${subscriptionResponse.status}.${errorDetail ? " " + errorDetail.slice(0, 240) : ""}`
+        });
       }
       const subscription = await subscriptionResponse.json();
       const cycle = subscription?.data?.attributes?.billing_cycle;
@@ -232,8 +244,20 @@ Deno.serve(async (request: Request) => {
         { headers }
       );
       if (!usageResponse.ok) {
-        console.error("Supabase egress usage lookup failed:", usageResponse.status);
-        return json(200, { ok: true, available: false, reason: "Could not read egress usage. Verify the token has Usage analytics read permission." });
+        const errorBody = await usageResponse.text();
+        let errorDetail = "";
+        try {
+          const parsed = JSON.parse(errorBody);
+          errorDetail = String(parsed.message || parsed.error || parsed.msg || "");
+        } catch {
+          errorDetail = errorBody.slice(0, 240);
+        }
+        console.error("Supabase egress usage lookup failed:", usageResponse.status, errorDetail);
+        return json(200, {
+          ok: true,
+          available: false,
+          reason: `Egress API returned HTTP ${usageResponse.status}.${errorDetail ? " " + errorDetail.slice(0, 240) : ""}`
+        });
       }
       const usage = await usageResponse.json();
       const variants = usage?.data?.attributes?.summary?.variants || [];
