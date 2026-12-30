@@ -62,11 +62,13 @@ function formatTime(value) {
   const timestamp = Number(value);
   if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Time unavailable';
 
-  return new Date(timestamp).toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
-  });
+  const date = new Date(timestamp);
+  const hours = date.getHours();
+  const hour12 = hours % 12 || 12;
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const period = hours < 12 ? 'AM' : 'PM';
+
+  return `${String(hour12).padStart(2, '0')}:${minutes} ${period}`;
 }
 
 function transactionTime(item) {
