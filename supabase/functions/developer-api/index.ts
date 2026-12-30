@@ -180,6 +180,26 @@ Deno.serve(async (request: Request) => {
       });
     }
 
+    if (action === "cloud_disk_metrics") {
+      const { data, error } = await admin.rpc("developer_cloud_disk_metrics");
+      if (error) {
+        console.error("Cloud disk metrics query failed:", error.message);
+        return json(200, { ok: true, available: false, reason: "Database disk metrics are unavailable. Check the cloud disk metrics migration and permissions." });
+      }
+      const metrics = Array.isArray(data) ? data[0] : data;
+      if (!metrics) return json(200, { ok: true, available: false, reason: "Database disk metrics were not returned." });
+      return json(200, {
+        ok: true,
+        available: true,
+        metrics: {
+          databaseSizeBytes: Number(metrics.database_size_bytes ?? 0),
+          walSizeBytes: Number(metrics.wal_size_bytes ?? 0),
+          estimatedUsedBytes: Number(metrics.estimated_used_bytes ?? 0)
+        },
+        measuredAt: new Date().toISOString()
+      });
+    }
+
     if (action === "cloud_egress_metrics") {
       const token = Deno.env.get("SUPABASE_MANAGEMENT_API_TOKEN") || "";
       const orgSlug = Deno.env.get("SUPABASE_ORG_SLUG") || "";
