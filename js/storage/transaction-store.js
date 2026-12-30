@@ -474,6 +474,7 @@ export async function createTransaction(userId, cloudUserId, data) {
 
   const record = {
     ...valid,
+    recordedAt: now,
     id: crypto.randomUUID(),
     userId: currentUserId,
     cryptoUserId: cloudUserId,
@@ -559,6 +560,8 @@ export async function updateTransaction(
   const updated = {
     ...decrypted,
     ...valid,
+    // Preserve the original, encrypted creation timestamp on every edit.
+    recordedAt: Number(decrypted.recordedAt || decrypted.createdAt || decrypted.ts) || now,
     id: decrypted.id,
     userId: currentUserId,
     cryptoUserId: cloudUserId,
