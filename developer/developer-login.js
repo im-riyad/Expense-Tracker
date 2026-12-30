@@ -82,6 +82,26 @@ async function api(action, extra = {}) {
   return data;
 }
 
+
+async function runRefresh(buttonId, action, idleLabel) {
+  const button = $(buttonId);
+  if (!button || button.dataset.refreshing === "true") return;
+  button.dataset.refreshing = "true";
+  button.disabled = true;
+  button.classList.add("refreshing");
+  button.setAttribute("aria-busy", "true");
+  button.textContent = "Refreshing…";
+  try {
+    await action();
+  } finally {
+    button.textContent = idleLabel;
+    button.classList.remove("refreshing");
+    button.removeAttribute("aria-busy");
+    button.dataset.refreshing = "false";
+    button.disabled = false;
+  }
+}
+
 async function loadOverview() {
   const status = $('overviewStatus');
   status.hidden = true;
@@ -512,10 +532,10 @@ async function addPrivateNote(event) {
 document.querySelectorAll('.nav-button').forEach(button => {
   button.addEventListener('click', () => activateSection(button.dataset.section));
 });
-$('refreshOverview').addEventListener('click', loadOverview);
-$('refreshMonitoring').addEventListener('click', loadMonitoring);
-$('refreshCloudStorage').addEventListener('click', loadCloudStorage);
-$('refreshUserAnalytics').addEventListener('click', loadUserAnalytics);
+$('refreshOverview').addEventListener('click', () => runRefresh('refreshOverview', loadOverview, 'Refresh overview'));
+$('refreshMonitoring').addEventListener('click', () => runRefresh('refreshMonitoring', loadMonitoring, 'Refresh'));
+$('refreshCloudStorage').addEventListener('click', () => runRefresh('refreshCloudStorage', loadCloudStorage, 'Refresh cloud metrics'));
+$('refreshUserAnalytics').addEventListener('click', () => runRefresh('refreshUserAnalytics', loadUserAnalytics, 'Refresh user analytics'));
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -578,14 +598,14 @@ feedbackList.addEventListener('click', event => {
   if (button) openFeedback(button.dataset.feedbackId);
 });
 
-$('refresh').addEventListener('click', async () => {
+$('refresh').addEventListener('click', () => runRefresh('refresh', async () => {
   try {
     await loadFeedback();
     showAppStatus('Feedback list refreshed.');
   } catch (error) {
     showAppStatus(error.message, true);
   }
-});
+}, 'Refresh'));
 
 $('statusFilter').addEventListener('change', async () => {
   try { await loadFeedback(); } catch (error) { showAppStatus(error.message, true); }
