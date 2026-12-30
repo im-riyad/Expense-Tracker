@@ -36,6 +36,7 @@ import {
   changeCloudEmail,
   changeCloudPassword
 } from './cloud-auth.js';
+import { deleteAccountFlow } from './account-deletion.js';
 import { clearActiveDataKey } from './key-manager.js';
 
 /* ---------- connected backup functions ---------- */
@@ -384,6 +385,11 @@ export function renderSet() {
 
     <div class="group">
       <div class="row">
+        <button class="lnk red" id="deleteAccount" type="button">
+          Delete cloud account permanently
+        </button>
+      </div>
+      <div class="row">
         <button class="lnk red" id="wipeData">
           Delete all app data
         </button>
@@ -391,10 +397,10 @@ export function renderSet() {
     </div>
 
     <div class="foot">
-      Permanently deletes all local transactions, including deleted records,
-      account credentials, preferences, encryption keys, recovery material,
-      and synchronization metadata. Your exported backup is the only way
-      to restore your transaction history. This action cannot be undone.
+      Account deletion removes your cloud identity and server data, then clears
+      this device. Other devices clear their local encrypted copies when they
+      reconnect. Delete all app data only clears this device and does not delete
+      your cloud account.
     </div>
   `;
 
@@ -805,6 +811,12 @@ export function setupSettings() {
 
       case 'importBackup':
         openImport();
+        break;
+
+      /* ---------- permanent cloud account deletion ---------- */
+
+      case 'deleteAccount':
+        await deleteAccountFlow();
         break;
 
       /* ---------- delete all data ---------- */
