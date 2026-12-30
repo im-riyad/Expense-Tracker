@@ -93,6 +93,24 @@
     @media(max-width:520px){.analytics-grid{grid-template-columns:1fr}}
     @media(max-width:800px){.layout{grid-template-columns:1fr}.feedback-list{max-height:420px}.filters{grid-template-columns:1fr 1fr}.filters input{grid-column:1/-1}}
     @media(max-width:480px){.wrap{width:calc(100% - 24px);margin:20px auto}.topbar{padding:12px}.topbar .eyebrow{display:none}.filters{grid-template-columns:1fr}.filters input{grid-column:auto}.controls{grid-template-columns:1fr}.detail{padding:14px}}
+
+    .dev-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+    .dev-tab{border:1px solid var(--line);background:#fff;border-radius:9px;padding:9px 13px;color:var(--ink)}
+    .dev-tab.active{background:#111827;color:#fff;border-color:#111827}
+    .dev-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,.9fr);gap:16px;align-items:start}
+    .dev-records{display:grid;gap:10px}
+    .dev-record{background:#fff;border:1px solid var(--line);border-radius:11px;padding:14px}
+    .dev-record p{white-space:pre-wrap;overflow-wrap:anywhere;color:#4b5563;margin:8px 0}
+    .dev-record-meta{display:flex;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:8px}
+    .dev-record-actions{display:flex;gap:7px;margin-top:10px}
+    .dev-form{display:grid;gap:11px}
+    .dev-form label{display:grid;gap:5px;font-weight:650;font-size:12px}
+    .dev-form input,.dev-form select,.dev-form textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:10px;background:#fff;color:var(--ink)}
+    .dev-form textarea{min-height:110px;resize:vertical}
+    .dev-form .checkline{display:flex;align-items:center;gap:8px}
+    .dev-form .checkline input{width:auto}
+    .dev-form-actions{display:flex;gap:8px;flex-wrap:wrap}
+    @media(max-width:800px){.dev-grid{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
@@ -127,6 +145,7 @@
       <button class="nav-button" type="button" data-section="monitoringSection">Application Monitoring</button>
       <button class="nav-button" type="button" data-section="cloudStorageSection">Cloud &amp; Storage</button>
       <button class="nav-button" type="button" data-section="userAnalyticsSection">User Analytics</button>
+      <button class="nav-button" type="button" data-section="developmentSection">Development Management</button>
     </nav>
     <section id="overviewSection">
       <div class="section-intro"><div class="eyebrow">System overview</div><h2>At a glance</h2><p class="sub">Live counts from Supabase. Financial transaction contents are never displayed here.</p></div>
@@ -195,6 +214,27 @@
       </div>
       <div class="panel overview-note"><div class="panel-head"><h2>Privacy &amp; measurement</h2><span class="pill">Aggregate only</span></div><div class="detail"><p>Only approved event types, broad browser/device categories and anonymous-to-dashboard aggregate counts are shown. No email addresses, account identifiers, transaction contents, amounts, notes or encryption material are exposed. Active accounts are based on app sessions recorded after this analytics feature is deployed; earlier activity is not backfilled.</p><p id="analyticsMeasuredAt" class="sub"></p></div></div>
       <button class="btn" id="refreshUserAnalytics" type="button">Refresh user analytics</button>
+    </section>
+    <section id="developmentSection" hidden>
+      <div class="section-intro"><div class="eyebrow">Product development</div><h2>Development Management</h2><p class="sub">Maintain the private roadmap, engineering issues, release history and internal notes.</p></div>
+      <div id="developmentStatus" class="statusline" role="status" aria-live="polite" hidden></div>
+      <div class="dev-tabs" role="tablist" aria-label="Development tools">
+        <button class="dev-tab active" type="button" data-kind="roadmap">Roadmap</button>
+        <button class="dev-tab" type="button" data-kind="issue">Issues</button>
+        <button class="dev-tab" type="button" data-kind="release">Releases</button>
+        <button class="dev-tab" type="button" data-kind="note">Private Notes</button>
+      </div>
+      <div class="dev-grid">
+        <section class="panel">
+          <div class="panel-head"><h2 id="developmentListTitle">Roadmap items</h2><button class="btn small" id="refreshDevelopment" type="button">Refresh</button></div>
+          <div class="dev-records" id="developmentRecords"><div class="empty">Loading records…</div></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2 id="developmentFormTitle">Add roadmap item</h2></div>
+          <form class="dev-form" id="developmentForm"></form>
+        </section>
+      </div>
+      <p class="sub" style="margin-top:12px">All records in this section are private developer data. They are accessible only through the server-authorized Developer API.</p>
     </section>
     <section id="feedbackSection" hidden>
       <div class="section-intro"><div class="eyebrow">Support operations</div><h2>Feedback Manager</h2><p class="sub">Review suggestions and problem reports submitted from ExpenseTracker.</p></div>
