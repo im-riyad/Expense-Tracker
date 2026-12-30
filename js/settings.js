@@ -423,6 +423,17 @@ export function renderSet() {
       reconnect. Delete all app data only clears this device and does not delete
       your cloud account.
     </div>
+
+    <!-- Developer credits -->
+    <footer class="settings-credits">
+      <div class="settings-credits-title">ExpenseTracker</div>
+      <p>Designed &amp; developed by <strong>Md. Walid Hassan Riyad</strong>.</p>
+      <div class="settings-credits-links">
+        <a href="https://github.com/im-riyad" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://walidhassanriyad.swe.bd" target="_blank" rel="noopener noreferrer">Portfolio</a>
+      </div>
+      <small>© ${new Date().getFullYear()} Walid Hassan Riyad</small>
+    </footer>
   `;
 
   void refreshCloudAccountProfile();
