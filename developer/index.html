@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Developer Access · ExpenseTracker</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f3f4f6;color:#111827;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+    main{width:min(100%,420px);padding:32px;background:#fff;border:1px solid #e5e7eb;border-radius:18px;box-shadow:0 16px 48px #11182712}
+    .mark{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:#111827;color:#fff;font-weight:700;font-size:21px}
+    h1{margin:22px 0 6px;font-size:25px;letter-spacing:-.6px}
+    p{color:#6b7280;margin:0 0 22px}
+    label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}
+    input{width:100%;padding:12px 13px;border:1px solid #d1d5db;border-radius:9px;font:inherit;background:#fff;color:#111827}
+    input:focus{outline:2px solid #9ca3af;outline-offset:1px}
+    button{width:100%;margin-top:18px;padding:12px;border:0;border-radius:9px;background:#111827;color:#fff;font:600 14px system-ui;cursor:pointer}
+    button:disabled{opacity:.55;cursor:wait}
+    #status{margin-top:18px;padding:12px;border-radius:9px;background:#f3f4f6;color:#374151;font-size:14px;overflow-wrap:anywhere}
+    #status[hidden],#signOut[hidden]{display:none}
+    .fine{margin:18px 0 0;font-size:12px;color:#9ca3af}
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark" aria-hidden="true">E</div>
+    <h1>Developer access</h1>
+    <p>Sign in with your dedicated, verified developer account.</p>
+    <form id="loginForm">
+      <label for="email">Developer email</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="password">Cloud password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button id="submitButton" type="submit">Verify developer access</button>
+    </form>
+    <div id="status" role="status" aria-live="polite" hidden></div>
+    <button id="signOut" type="button" hidden>Sign out</button>
+    <p class="fine">This portal does not load or display personal financial records.</p>
+  </main>
+  <script src="../js/vendor/supabase.js"></script>
+  <script type="module" src="./developer-login.js"></script>
+</body>
+</html>
