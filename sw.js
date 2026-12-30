@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'expensetracker-v53';
+const CACHE_NAME = 'expensetracker-v54';
 
 const LEGACY_CACHE_NAMES = [
   'expense-v7',
@@ -39,6 +39,7 @@ const APP_FILES = [
   './js/settings.js',
   './js/backup.js',
   './js/supabase.js',
+  './js/monitoring.js',
   './js/vendor/supabase.js',
 
   './js/storage/database.js',
