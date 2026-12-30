@@ -66,6 +66,20 @@
     #loginStatus{margin-top:16px;padding:11px;border-radius:9px;background:#f3f4f6;overflow-wrap:anywhere}
     #loginStatus[hidden]{display:none}
     #app[hidden],#loginCard[hidden]{display:none}
+    .workspace-head{display:flex;justify-content:space-between;align-items:center;gap:16px}
+    .secure-label{font-size:12px;font-weight:700;color:#166534;background:#dcfce7;border-radius:999px;padding:7px 11px}
+    .main-nav{display:flex;gap:8px;border-bottom:1px solid var(--line);margin:22px 0 24px}
+    .nav-button{border:0;background:transparent;color:var(--muted);font-weight:700;padding:11px 14px;border-bottom:2px solid transparent}
+    .nav-button.active{color:var(--ink);border-bottom-color:var(--dark)}
+    .section-intro{margin-bottom:18px}.section-intro h2{font-size:21px;margin:3px 0}
+    .metric-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0}
+    .metric-card{background:#fff;border:1px solid var(--line);border-radius:13px;padding:17px;min-width:0}
+    .metric-card span{display:block;color:var(--muted);font-size:12px;font-weight:650;min-height:34px}
+    .metric-card strong{display:block;font-size:29px;letter-spacing:-.8px;margin-top:8px;font-variant-numeric:tabular-nums}
+    .overview-bottom{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+    .overview-note .detail{color:#4b5563}.overview-note .detail p{margin:0}
+    @media(max-width:900px){.metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    @media(max-width:600px){.workspace-head{align-items:flex-start;flex-direction:column}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-bottom{grid-template-columns:1fr}.metric-card strong{font-size:25px}}
     .foot{margin:18px 0;color:#9ca3af;font-size:12px;text-align:center}
     @media(max-width:800px){.layout{grid-template-columns:1fr}.feedback-list{max-height:420px}.filters{grid-template-columns:1fr 1fr}.filters input{grid-column:1/-1}}
     @media(max-width:480px){.wrap{width:calc(100% - 24px);margin:20px auto}.topbar{padding:12px}.topbar .eyebrow{display:none}.filters{grid-template-columns:1fr}.filters input{grid-column:auto}.controls{grid-template-columns:1fr}.detail{padding:14px}}
@@ -93,6 +107,32 @@
   </main>
 
   <main id="app" class="wrap" hidden>
+    <div class="workspace-head">
+      <div><div class="eyebrow">Developer workspace</div><h1>Control Center</h1><p class="sub">Application operations and support overview.</p></div>
+      <span class="secure-label">Authorized developer</span>
+    </div>
+    <nav class="main-nav" aria-label="Developer sections">
+      <button class="nav-button active" type="button" data-section="overviewSection">Overview</button>
+      <button class="nav-button" type="button" data-section="feedbackSection">Feedback Manager</button>
+    </nav>
+    <section id="overviewSection">
+      <div class="section-intro"><div class="eyebrow">System overview</div><h2>At a glance</h2><p class="sub">Live counts from Supabase. Financial transaction contents are never displayed here.</p></div>
+      <div id="overviewStatus" class="statusline" role="status" aria-live="polite" hidden></div>
+      <div class="metric-grid">
+        <article class="metric-card"><span>Registered users</span><strong id="metricUsers">—</strong></article>
+        <article class="metric-card"><span>Total feedback</span><strong id="metricFeedback">—</strong></article>
+        <article class="metric-card"><span>New feedback</span><strong id="metricNewFeedback">—</strong></article>
+        <article class="metric-card"><span>Problem reports</span><strong id="metricBugs">—</strong></article>
+        <article class="metric-card"><span>Encrypted cloud records</span><strong id="metricRecords">—</strong></article>
+      </div>
+      <div class="overview-bottom">
+        <div class="panel overview-note"><div class="panel-head"><h2>Monitoring status</h2><span class="pill">Initial</span></div><div class="detail"><p>Core account and feedback counts are connected. Active-user analytics, error telemetry, storage usage trends, security events and release monitoring will be added in later sections.</p></div></div>
+        <div class="panel overview-note"><div class="panel-head"><h2>Privacy boundary</h2></div><div class="detail"><p>This workspace shows operational metadata only. It does not expose users’ expenses, income, debts, repayment details, encryption keys or passwords.</p></div></div>
+      </div>
+      <button class="btn" id="refreshOverview" type="button">Refresh overview</button>
+    </section>
+    <section id="feedbackSection" hidden>
+      <div class="section-intro"><div class="eyebrow">Support operations</div><h2>Feedback Manager</h2><p class="sub">Review suggestions and problem reports submitted from ExpenseTracker.</p></div>
     <div>
       <div class="eyebrow">Support operations</div>
       <h1>Feedback Manager</h1>
@@ -120,7 +160,8 @@
         <div id="feedbackDetail" class="detail"><div class="empty">Select a submission to review its details.</div></div>
       </section>
     </div>
-    <p class="foot">Private developer workspace · Feedback only · No personal transaction data</p>
+    </section>
+    <p class="foot">Private developer workspace · Operational metadata only · No personal transaction data</p>
   </main>
 
   <script src="../js/vendor/supabase.js"></script>
