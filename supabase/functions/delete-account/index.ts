@@ -123,7 +123,24 @@ async function checkDeletionStatus(body: Record<string, unknown>) {
     .maybeSingle();
 
   if (error) throw new Error("Account deletion status is temporarily unavailable.");
-  return json(200, { ok: true, deleted: data?.status === "completed" });
+
+  let completed = data?.status === "completed";
+  if (data?.status === "pending") {
+    // Recover safely if the Auth user was deleted but the completion update
+    // failed. No personal information is returned by this public status check.
+    const { data: existingUser, error: userLookupError } = await admin.auth.admin.getUserById(userId);
+    if (userLookupError) throw new Error("Account deletion status is temporarily unavailable.");
+    if (!existingUser.user) {
+      const { error: finishError } = await admin
+        .from("account_deletion_tombstones")
+        .update({ status: "completed", completed_at: new Date().toISOString() })
+        .eq("user_id", userId)
+        .eq("status", "pending");
+      if (finishError) throw new Error("Account deletion status is temporarily unavailable.");
+      completed = true;
+    }
+  }
+  return json(200, { ok: true, deleted: completed });
 }
 
 Deno.serve(async (request: Request) => {
