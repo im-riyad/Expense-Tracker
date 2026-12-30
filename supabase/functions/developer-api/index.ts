@@ -83,23 +83,30 @@ Deno.serve(async (request: Request) => {
           const details: Record<string, unknown> = {};
           if (error && typeof error === "object") {
             const source = error as Record<string, unknown>;
-            for (const key of ["name", "code", "status"]) {
-              const value = source[key];
-              if (value !== undefined && value !== null && value !== "") details[key] = value;
-            }
-            for (const key of ["message", "details", "hint"]) {
+            details.constructor = (error as { constructor?: { name?: string } }).constructor?.name ?? "unknown";
+            details.stringified = String(error);
+            details.ownProperties = Object.getOwnPropertyNames(error);
+            for (const key of ["name", "code", "status", "message", "details", "hint", "stack"]) {
               const value = source[key];
               if (value !== undefined && value !== null && value !== "") {
                 details[key] = typeof value === "string" ? value : JSON.stringify(value);
               }
             }
-            if (Object.keys(details).length === 0) {
-              details.message = JSON.stringify(error, Object.getOwnPropertyNames(error));
+            const prototype = Object.getPrototypeOf(error);
+            if (prototype) {
+              details.prototypeProperties = Object.getOwnPropertyNames(prototype);
+            }
+            if (Object.keys(details).length <= 3) {
+              try {
+                details.json = JSON.stringify(error, Object.getOwnPropertyNames(error));
+              } catch {
+                details.json = "Could not serialize error object";
+              }
             }
           } else {
             details.message = String(error);
           }
-          console.error("Dashboard metric failed:", name, details);
+          console.error("Dashboard metric failed:", name, JSON.stringify(details));
           return { name, value: null, error: details };
         }
       };
