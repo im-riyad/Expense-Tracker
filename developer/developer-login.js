@@ -144,17 +144,15 @@ async function loadCloudStorage() {
   const status = $('cloudStorageStatus');
   status.hidden = true;
   try {
-    const [data, diskResult, egressResult] = await Promise.allSettled([
+    const [data, diskResult] = await Promise.allSettled([
       api('cloud_storage_metrics'),
-      api('cloud_disk_metrics'),
-      api('cloud_egress_metrics')
+      api('cloud_disk_metrics')
     ]);
     if (data.status !== 'fulfilled') throw data.reason;
     const m = data.value.metrics;
     const databaseLimit = 500 * 1024 * 1024;
     const storageLimit = 1024 * 1024 * 1024;
     const diskLimit = 2 * 1024 * 1024 * 1024;
-    const egressLimit = 5 * 1024 * 1024 * 1024;
     const databaseBytes = Math.max(0, Number(m.databaseSizeBytes) || 0);
     const storageBytes = Math.max(0, Number(m.storageObjectsSizeBytes) || 0);
     const setQuota = (used, limit, valueId, barId, percentId, remainingId) => {
@@ -188,21 +186,6 @@ async function loadCloudStorage() {
         : 'Database disk metrics could not be loaded.';
     }
 
-    if (egressResult.status === 'fulfilled' && egressResult.value.available) {
-      const egress = egressResult.value;
-      setQuota(Number(egress.uncachedBytes), egressLimit, 'cloudUncachedEgress', 'cloudUncachedEgressBar', 'cloudUncachedEgressPercent', 'cloudUncachedEgressRemaining');
-      setQuota(Number(egress.cachedBytes), egressLimit, 'cloudCachedEgress', 'cloudCachedEgressBar', 'cloudCachedEgressPercent', 'cloudCachedEgressRemaining');
-      $('cloudEgressUnavailable').hidden = true;
-      $('cloudEgressQuota').hidden = false;
-      $('cloudEgressCycle').textContent = 'Billing cycle: ' + formatDate(egress.cycleStart) + ' – ' + formatDate(egress.cycleEnd);
-      $('cloudEgressMeasuredAt').textContent = 'Usage retrieved ' + formatDate(egress.measuredAt);
-    } else {
-      $('cloudEgressQuota').hidden = true;
-      $('cloudEgressUnavailable').hidden = false;
-      $('cloudEgressUnavailable').textContent = egressResult.status === 'fulfilled'
-        ? (egressResult.value.reason || 'Egress usage is unavailable.')
-        : 'Egress usage could not be loaded.';
-    }
     $('cloudMeasuredAt').textContent = 'Measured ' + formatDate(data.value.measuredAt);
   } catch (error) {
     status.textContent = error.message;
