@@ -337,7 +337,7 @@ export function renderForm() {
 
   // A debt cannot be converted to income/expense while editing, because that would discard its repayment ledger.
   $('#typeSeg').hidden = isRepayment || (editing && isDebt);
-  $('#debtDirection').hidden = !isDebt || isRepayment;
+  $('#debtDirection').hidden = !isDebt || isRepayment || editing;
   $('#personRow').hidden = !isDebt || isRepayment;
   $('#categorySection').hidden = isRepayment;
   $('#note').hidden = isRepayment;
