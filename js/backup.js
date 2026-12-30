@@ -139,6 +139,7 @@ export async function exportJSON() {
         direction: item.direction,
         person: item.person,
         repayments: item.repayments,
+        recordedAt: item.recordedAt || item.createdAt || item.ts,
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
         deletedAt: item.deletedAt,
@@ -193,6 +194,7 @@ export async function exportCSV() {
         'direction',
         'person',
         'repayments',
+        'recordedAt',
         'created'
       ],
 
@@ -207,6 +209,7 @@ export async function exportCSV() {
         item.direction || '',
         item.person || '',
         JSON.stringify(item.repayments || []),
+        item.recordedAt || item.createdAt || item.ts,
         item.ts
       ])
     ];
@@ -443,6 +446,7 @@ function normalize(items, userId) {
     const createdAt = Number(item.createdAt || item.ts) || now;
     const updatedAt = Number(item.updatedAt) || createdAt;
     const ts = Number(item.ts) || createdAt;
+    const recordedAt = Number(item.recordedAt || createdAt || ts);
     const revision = Number(item.revision) || 1;
 
     const deletedAt = item.deletedAt == null || item.deletedAt === ''
@@ -456,6 +460,8 @@ function normalize(items, userId) {
       || updatedAt <= 0
       || !Number.isFinite(ts)
       || ts <= 0
+      || !Number.isFinite(recordedAt)
+      || recordedAt <= 0
       || !Number.isFinite(revision)
       || revision < 1
       || (deletedAt !== null && (!Number.isFinite(deletedAt) || deletedAt <= 0))
@@ -473,6 +479,7 @@ function normalize(items, userId) {
       method,
       note,
       date,
+      recordedAt,
       ...(type === 'debt' ? { direction, person, repayments } : {}),
       createdAt,
       updatedAt,
