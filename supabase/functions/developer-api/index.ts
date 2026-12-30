@@ -200,61 +200,6 @@ Deno.serve(async (request: Request) => {
       });
     }
 
-    if (action === "cloud_egress_metrics") {
-      const token = Deno.env.get("MANAGEMENT_API_TOKEN") || "";
-      const orgSlug = Deno.env.get("MANAGEMENT_ORG_SLUG") || "";
-      if (!token || !orgSlug) {
-        return json(200, { ok: true, available: false, reason: "Management API credentials are not configured." });
-      }
-
-      // The billing-subscription endpoint is unavailable for some organizations.
-      // Use a rolling 30-day window instead; the usage meter supports up to 60 days.
-      const end = new Date();
-      const startDate = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
-      const cycleStart = startDate.toISOString();
-      const cycleEnd = end.toISOString();
-      const query = new URLSearchParams({
-        start_at: cycleStart,
-        end_at: cycleEnd,
-        project_refs: "ybaqmyftietojhyecdos"
-      });
-      const usageResponse = await fetch(
-        `https://api.supabase.com/v2/organizations/${encodeURIComponent(orgSlug)}/usage/meters/egress?${query.toString()}`,
-        { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } }
-      );
-      if (!usageResponse.ok) {
-        const errorBody = await usageResponse.text();
-        let errorDetail = "";
-        try {
-          const parsed = JSON.parse(errorBody);
-          errorDetail = typeof parsed === "string" ? parsed : JSON.stringify(parsed);
-        } catch {
-          errorDetail = errorBody.slice(0, 240);
-        }
-        console.error("Supabase egress usage lookup failed:", usageResponse.status, errorDetail);
-        return json(200, {
-          ok: true,
-          available: false,
-          reason: `Egress API returned HTTP ${usageResponse.status}.${errorDetail ? " " + errorDetail.slice(0, 240) : ""}`
-        });
-      }
-
-      const usage = await usageResponse.json();
-      const variants = usage?.data?.attributes?.summary?.variants || [];
-      const uncached = variants.find((item: { variant?: string }) => item.variant === "uncached");
-      const cached = variants.find((item: { variant?: string }) => item.variant === "cached");
-      return json(200, {
-        ok: true,
-        available: true,
-        uncachedBytes: uncached ? Number(uncached.quantity) : 0,
-        cachedBytes: cached ? Number(cached.quantity) : 0,
-        cycleStart,
-        cycleEnd,
-        windowType: "rolling_30_days",
-        measuredAt: new Date().toISOString()
-      });
-    }
-
     if (action === "monitoring_data") {
       const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
