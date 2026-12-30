@@ -4,6 +4,8 @@ import { getSupabaseClient } from './supabase.js';
 
 const APP_VERSION = 'v51';
 const MAX_EVENTS_PER_MINUTE = 10;
+const MAX_ANALYTICS_PER_MINUTE = 20;
+const recentAnalytics = [];
 const recentEvents = [];
 let initialized = false;
 
@@ -74,4 +76,37 @@ export function initializeMonitoring() {
   window.addEventListener('unhandledrejection', event => {
     void recordMonitoringEvent('unhandled_rejection', event.reason);
   });
+}
+
+export async function recordProductAnalytics(eventType, featureKey = null) {
+  const allowedFeatures = [
+    'add_expense', 'add_income', 'add_debt', 'view_history',
+    'history_filter', 'backup_export', 'backup_import', 'settings_open'
+  ];
+  if (!navigator.onLine) return;
+  if (eventType !== 'app_session' && (eventType !== 'feature_used' || !allowedFeatures.includes(featureKey))) return;
+
+  const now = Date.now();
+  while (recentAnalytics.length && now - recentAnalytics[0] > 60000) recentAnalytics.shift();
+  if (recentAnalytics.length >= MAX_ANALYTICS_PER_MINUTE) return;
+  recentAnalytics.push(now);
+
+  try {
+    const client = getSupabaseClient();
+    const { data: sessionData, error: sessionError } = await client.auth.getSession();
+    const userId = sessionData?.session?.user?.id;
+    if (sessionError || !userId) return;
+
+    const { error } = await client.from('app_analytics_events').insert({
+      user_id: userId,
+      event_type: eventType,
+      feature_key: eventType === 'feature_used' ? featureKey : null,
+      app_version: APP_VERSION,
+      browser_family: browserFamily(),
+      device_type: deviceType()
+    });
+    if (error) console.warn('Product analytics could not be submitted.');
+  } catch {
+    // Product analytics must never interfere with normal application behavior.
+  }
 }
