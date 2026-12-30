@@ -36,7 +36,9 @@ function transactionKey(item) {
     Number(item.amount),
     item.cat,
     item.method,
-    item.note
+    item.note,
+    item.direction || '',
+    item.person || ''
   ]);
 }
 
