@@ -180,6 +180,56 @@ Deno.serve(async (request: Request) => {
       });
     }
 
+    if (action === "cloud_egress_metrics") {
+      const token = Deno.env.get("SUPABASE_MANAGEMENT_API_TOKEN") || "";
+      const orgSlug = Deno.env.get("SUPABASE_ORG_SLUG") || "";
+      if (!token || !orgSlug) {
+        return json(200, { ok: true, available: false, reason: "Management API credentials are not configured." });
+      }
+
+      const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+      const subscriptionResponse = await fetch(
+        `https://api.supabase.com/v2/organizations/${encodeURIComponent(orgSlug)}/billing/subscription`,
+        { headers }
+      );
+      if (!subscriptionResponse.ok) {
+        console.error("Supabase billing subscription lookup failed:", subscriptionResponse.status);
+        return json(200, { ok: true, available: false, reason: "Could not read the current billing cycle. Check the scoped Management API token and organization slug." });
+      }
+      const subscription = await subscriptionResponse.json();
+      const cycle = subscription?.data?.attributes?.billing_cycle;
+      if (!cycle?.start || !cycle?.end) {
+        return json(200, { ok: true, available: false, reason: "Supabase did not return the current billing cycle." });
+      }
+
+      const query = new URLSearchParams({
+        start_at: cycle.start,
+        end_at: cycle.end,
+        project_refs: "ybaqmyftietojhyecdos"
+      });
+      const usageResponse = await fetch(
+        `https://api.supabase.com/v2/organizations/${encodeURIComponent(orgSlug)}/usage/meters/egress?${query.toString()}`,
+        { headers }
+      );
+      if (!usageResponse.ok) {
+        console.error("Supabase egress usage lookup failed:", usageResponse.status);
+        return json(200, { ok: true, available: false, reason: "Could not read egress usage. Verify the token has Usage analytics read permission." });
+      }
+      const usage = await usageResponse.json();
+      const variants = usage?.data?.attributes?.summary?.variants || [];
+      const uncached = variants.find((item: { variant?: string }) => item.variant === "uncached");
+      const cached = variants.find((item: { variant?: string }) => item.variant === "cached");
+      return json(200, {
+        ok: true,
+        available: true,
+        uncachedBytes: uncached ? Number(uncached.quantity) : 0,
+        cachedBytes: cached ? Number(cached.quantity) : 0,
+        cycleStart: cycle.start,
+        cycleEnd: cycle.end,
+        measuredAt: new Date().toISOString()
+      });
+    }
+
     if (action === "monitoring_data") {
       const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
