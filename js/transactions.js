@@ -335,7 +335,8 @@ export function renderForm() {
   const isDebt = state.form.type === 'debt';
   const isRepayment = !!repaymentDebtId;
 
-  $('#typeSeg').hidden = isRepayment;
+  // A debt cannot be converted to income/expense while editing, because that would discard its repayment ledger.
+  $('#typeSeg').hidden = isRepayment || (editing && isDebt);
   $('#debtDirection').hidden = !isDebt || isRepayment;
   $('#personRow').hidden = !isDebt || isRepayment;
   $('#categorySection').hidden = isRepayment;
