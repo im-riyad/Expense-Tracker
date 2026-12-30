@@ -192,6 +192,11 @@
     @media(max-width:650px){.quota-grid{grid-template-columns:1fr}.quota-heading{align-items:flex-start;flex-direction:column}.cloud-detail-grid{grid-template-columns:1fr}}
 
 
+
+    /* Keep the authenticated workspace hidden until developer sign-in.
+       The #app.wrap grid rule otherwise overrides the browser's [hidden] style. */
+    #app.wrap[hidden]{display:none!important}
+
     /* SaaS workspace refinement */
     :root{
       --ink:#182238;--muted:#748097;--line:#e6eaf1;--paper:#f6f8fc;
