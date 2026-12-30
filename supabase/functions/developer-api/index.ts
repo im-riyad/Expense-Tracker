@@ -76,30 +76,59 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "dashboard_overview") {
-      const [usersResult, feedbackResult, newFeedbackResult, bugResult, recordsResult] = await Promise.all([
-        admin.auth.admin.listUsers({ page: 1, perPage: 1 }),
-        admin.from("user_feedback").select("id", { count: "exact", head: true }),
-        admin.from("user_feedback").select("id", { count: "exact", head: true }).eq("status", "new"),
-        admin.from("user_feedback").select("id", { count: "exact", head: true }).eq("category", "bug"),
-        admin.from("encrypted_records").select("record_id", { count: "exact", head: true })
+      const metric = async (name: string, load: () => Promise<number | null>) => {
+        try {
+          return { name, value: await load(), error: null };
+        } catch (error) {
+          const details: Record<string, unknown> = {};
+          if (error && typeof error === "object") {
+            for (const key of ["name", "message", "code", "details", "hint", "status"]) {
+              const value = (error as Record<string, unknown>)[key];
+              if (value !== undefined && value !== null && value !== "") details[key] = value;
+            }
+          }
+          if (Object.keys(details).length === 0) details.message = String(error);
+          console.error("Dashboard metric failed:", name, details);
+          return { name, value: null, error: details };
+        }
+      };
+
+      const results = await Promise.all([
+        metric("registeredUsers", async () => {
+          const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1 });
+          if (error) throw error;
+          return data?.total ?? null;
+        }),
+        metric("totalFeedback", async () => {
+          const { count, error } = await admin.from("user_feedback").select("id", { count: "exact", head: true });
+          if (error) throw error;
+          return count ?? 0;
+        }),
+        metric("newFeedback", async () => {
+          const { count, error } = await admin.from("user_feedback").select("id", { count: "exact", head: true }).eq("status", "new");
+          if (error) throw error;
+          return count ?? 0;
+        }),
+        metric("bugReports", async () => {
+          const { count, error } = await admin.from("user_feedback").select("id", { count: "exact", head: true }).eq("category", "bug");
+          if (error) throw error;
+          return count ?? 0;
+        }),
+        metric("encryptedRecords", async () => {
+          const { count, error } = await admin.from("encrypted_records").select("record_id", { count: "exact", head: true });
+          if (error) throw error;
+          return count ?? 0;
+        })
       ]);
 
-      if (usersResult.error) throw usersResult.error;
-      if (feedbackResult.error) throw feedbackResult.error;
-      if (newFeedbackResult.error) throw newFeedbackResult.error;
-      if (bugResult.error) throw bugResult.error;
-      if (recordsResult.error) throw recordsResult.error;
+      const metrics: Record<string, number | null> = {};
+      const warnings: Array<{ metric: string; error: Record<string, unknown> }> = [];
+      for (const result of results) {
+        metrics[result.name] = result.value;
+        if (result.error) warnings.push({ metric: result.name, error: result.error });
+      }
 
-      return json(200, {
-        ok: true,
-        metrics: {
-          registeredUsers: usersResult.data?.total ?? null,
-          totalFeedback: feedbackResult.count ?? 0,
-          newFeedback: newFeedbackResult.count ?? 0,
-          bugReports: bugResult.count ?? 0,
-          encryptedRecords: recordsResult.count ?? 0
-        }
-      });
+      return json(200, { ok: true, metrics, warnings });
     }
 
     if (action === "feedback_list") {
