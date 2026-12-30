@@ -696,39 +696,83 @@ export function requestPinWithKeypad({
     let value = '';
     let checking = false;
     let settled = false;
+    let lockTimer = null;
 
     const update = () => {
       dots.forEach((dot, index) => dot.classList.toggle('f', index < value.length));
     };
 
+    const setPadDisabled = disabled => {
+      pad.querySelectorAll('button').forEach(button => button.disabled = disabled);
+    };
+
     const finish = result => {
       if (settled) return;
       settled = true;
+      clearInterval(lockTimer);
       dialog.close();
       resolve(result);
     };
 
+    const applyLockout = () => {
+      clearInterval(lockTimer);
+      const tick = () => {
+        const seconds = Math.ceil(((state.prefs.lockUntil || 0) - Date.now()) / 1000);
+        if (seconds > 0) {
+          setPadDisabled(true);
+          error.textContent = `Too many attempts. Try again in ${seconds}s`;
+          return;
+        }
+        clearInterval(lockTimer);
+        state.prefs.lockUntil = 0;
+        savePrefs();
+        setPadDisabled(false);
+        error.textContent = '';
+      };
+      tick();
+      if ((state.prefs.lockUntil || 0) > Date.now()) {
+        lockTimer = setInterval(tick, 1000);
+      }
+    };
+
     const submit = async () => {
-      if (checking || value.length !== length) return;
+      if (checking || settled || (state.prefs.lockUntil || 0) > Date.now() || value.length !== length) return;
       checking = true;
-      pad.querySelectorAll('button').forEach(button => button.disabled = true);
+      setPadDisabled(true);
       error.textContent = 'Verifying…';
       try {
         const accepted = await verify(value);
         if (accepted) {
+          state.prefs.fails = 0;
+          state.prefs.lockUntil = 0;
+          savePrefs();
           finish(value);
           return;
         }
+        state.prefs.fails = (Number(state.prefs.fails) || 0) + 1;
+        const failedAttempts = state.prefs.fails;
+        let lockDuration = 0;
+        if (failedAttempts === 5) {
+          lockDuration = 30_000;
+        } else if (failedAttempts > 5 && (failedAttempts - 5) % 10 === 0) {
+          lockDuration = ((failedAttempts - 5) / 10) * 60_000;
+        }
+        if (lockDuration > 0) state.prefs.lockUntil = Date.now() + lockDuration;
+        savePrefs();
         value = '';
         update();
-        error.textContent = 'Incorrect PIN. Try again.';
+        if (lockDuration > 0) applyLockout();
+        else {
+          error.textContent = 'Incorrect PIN. Try again.';
+          setPadDisabled(false);
+        }
       } catch (verificationError) {
         value = '';
         update();
         error.textContent = verificationError?.message || 'PIN verification failed.';
+        setPadDisabled(false);
       } finally {
         checking = false;
-        pad.querySelectorAll('button').forEach(button => button.disabled = false);
       }
     };
 
@@ -776,6 +820,7 @@ export function requestPinWithKeypad({
     document.body.appendChild(dialog);
     dialog.showModal();
     dialog.focus();
+    applyLockout();
   });
 }
 
