@@ -42,6 +42,7 @@ import {
 } from './storage/transaction-store.js';
 
 import { syncTransactions } from './storage/cloud-sync.js';
+import { resetApplicationData } from './storage/reset.js';
 
 import {
   toast,
@@ -69,7 +70,8 @@ import {
   requestCloudPasswordReset,
   completeCloudPasswordReset,
   signOut as cloudSignOut,
-  onAuthStateChange
+  onAuthStateChange,
+  wasCloudAccountDeleted
 } from './cloud-auth.js';
 
 /* ---------- constants ---------- */
@@ -2083,6 +2085,26 @@ export function setupAutoLock() {
 /* ---------- account initialization ---------- */
 
 export async function initializeAccount() {
+  // A completed server tombstone lets a device that was offline during
+  // account deletion erase its local encrypted copy when it reconnects.
+  if (state.auth?.cloudUserId) {
+    try {
+      if (await wasCloudAccountDeleted(state.auth.cloudUserId)) {
+        try { await cloudSignOut(); } catch {}
+        clearActiveDataKey();
+        state.encryptionKey = null;
+        state.unlocked = false;
+        state.items = [];
+        state.auth = null;
+        await resetApplicationData();
+        return;
+      }
+    } catch (error) {
+      console.warn('Could not check remote account deletion status:', error);
+      // A network/status failure must never erase local data.
+    }
+  }
+
   // Never enter normal sign-in/device-recovery initialization during a
   // Supabase-issued password recovery session.
   if (pendingPasswordRecovery || passwordRecoveryAuthorized) {
