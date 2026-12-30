@@ -175,8 +175,53 @@ async function loadMonitoring() {
   }
 }
 
+async function loadUserAnalytics() {
+  const status = $('userAnalyticsStatus');
+  status.hidden = true;
+  try {
+    const data = await api('user_account_analytics');
+    const m = data.metrics;
+    $('analyticsRegistered').textContent = Number(m.registeredUsers).toLocaleString();
+    $('analyticsActive7d').textContent = Number(m.activeAccounts7d).toLocaleString();
+    $('analyticsActive30d').textContent = Number(m.activeAccounts30d).toLocaleString();
+    $('analyticsSessions').textContent = Number(m.sessions30d).toLocaleString();
+    $('analyticsDeleted').textContent = Number(m.deletedAccounts30d).toLocaleString();
+    $('analyticsFeatures').textContent = Number(m.featureEvents30d).toLocaleString();
+
+    const renderBars = (items, targetId, emptyText) => {
+      const target = $(targetId);
+      if (!items?.length) {
+        target.innerHTML = '<div class="empty">' + escapeHTML(emptyText) + '</div>';
+        return;
+      }
+      const max = Math.max(...items.map(item => Number(item.count) || 0), 1);
+      target.innerHTML = items.map(item => {
+        const label = escapeHTML(item.name);
+        const count = Number(item.count) || 0;
+        const width = Math.max(2, Math.round(count / max * 100));
+        return '<div class="analytics-row"><div class="analytics-label"><span>' + label +
+          '</span><strong>' + count.toLocaleString() + '</strong></div><div class="analytics-track"><i style="width:' +
+          width + '%"></i></div></div>';
+      }).join('');
+    };
+
+    renderBars(data.browsers, 'analyticsBrowsers', 'No app sessions recorded in the last 30 days.');
+    renderBars(data.devices, 'analyticsDevices', 'No device data recorded in the last 30 days.');
+    renderBars(data.features, 'analyticsFeatureUsage', 'No feature usage recorded in the last 30 days.');
+    renderBars(data.registrationsByDay.filter(item => item.count), 'analyticsRegistrations', 'No registrations in the last 30 days.');
+    renderBars(data.sessionsByDay.filter(item => item.count), 'analyticsDailySessions', 'No sessions in the last 30 days.');
+    $('analyticsMeasuredAt').textContent = 'Measured ' + formatDate(new Date().toISOString()) +
+      ' · Activity window: last 30 days';
+  } catch (error) {
+    status.textContent = error.message;
+    status.hidden = false;
+    status.style.background = '#fff1f2';
+    status.style.color = '#9f1239';
+  }
+}
+
 function activateSection(sectionId) {
-  ['overviewSection', 'feedbackSection', 'monitoringSection', 'cloudStorageSection'].forEach(id => {
+  ['overviewSection', 'feedbackSection', 'monitoringSection', 'cloudStorageSection', 'userAnalyticsSection'].forEach(id => {
     $(id).hidden = id !== sectionId;
   });
   document.querySelectorAll('.nav-button').forEach(button => {
@@ -186,6 +231,7 @@ function activateSection(sectionId) {
   if (sectionId === 'feedbackSection') loadFeedback().catch(error => showAppStatus(error.message, true));
   if (sectionId === 'monitoringSection') loadMonitoring();
   if (sectionId === 'cloudStorageSection') loadCloudStorage();
+  if (sectionId === 'userAnalyticsSection') loadUserAnalytics();
 }
 
 function renderFeedbackItems(items, append = false) {
@@ -321,6 +367,7 @@ document.querySelectorAll('.nav-button').forEach(button => {
 $('refreshOverview').addEventListener('click', loadOverview);
 $('refreshMonitoring').addEventListener('click', loadMonitoring);
 $('refreshCloudStorage').addEventListener('click', loadCloudStorage);
+$('refreshUserAnalytics').addEventListener('click', loadUserAnalytics);
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
