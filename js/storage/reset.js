@@ -50,8 +50,12 @@ export async function resetApplicationData() {
 
     await completion;
 
-    // Remove only known legacy ExpenseTracker keys.
-    for (const key of Object.values(K)) {
+    // Remove all known ExpenseTracker state, including pending setup markers.
+    for (const key of [
+      ...Object.values(K),
+      'xt_pending_setup',
+      'xt_force_registration'
+    ]) {
       localStorage.removeItem(key);
     }
 
