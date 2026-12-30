@@ -173,6 +173,24 @@
     @keyframes refresh-spin{to{transform:rotate(360deg)}}
     @media(max-width:700px){.workspace-head{padding:19px}.main-nav{margin:16px 0 20px}.nav-button{padding:9px 11px;font-size:12px}.wrap{margin-top:18px}}
 
+
+    .quota-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin:20px 0}
+    .quota-card{background:#fff;border:1px solid #e3e9f2;border-radius:15px;padding:20px;box-shadow:var(--shadow);min-width:0}
+    .quota-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:750}
+    .quota-plan{font-size:11px;font-weight:700;color:#4f46e5;background:#eef2ff;padding:5px 8px;border-radius:7px;white-space:nowrap}
+    .quota-value{display:flex;align-items:baseline;gap:7px;margin:18px 0 12px}
+    .quota-value strong{font-size:30px;letter-spacing:-.8px;font-variant-numeric:tabular-nums}
+    .quota-value span{font-size:13px;color:var(--muted)}
+    .quota-track{height:10px;border-radius:99px;background:#edf0f6;overflow:hidden}
+    .quota-track i{display:block;width:0;height:100%;border-radius:99px;background:linear-gradient(90deg,#6366f1,#4f46e5);transition:width .5s ease}
+    .quota-foot{display:flex;justify-content:space-between;gap:10px;margin:9px 0 12px;font-size:12px}
+    .quota-foot strong{color:#4338ca}.quota-foot span{color:var(--muted)}
+    .quota-card small{display:block;color:var(--muted);line-height:1.5}
+    .cloud-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .quota-secondary .quota-card{background:#f9fafc;box-shadow:none}
+    .quota-unavailable p{font-size:13px;color:var(--muted);margin:14px 0 2px}
+    @media(max-width:650px){.quota-grid{grid-template-columns:1fr}.quota-heading{align-items:flex-start;flex-direction:column}.cloud-detail-grid{grid-template-columns:1fr}}
+
   </style>
 </head>
 <body>
@@ -244,11 +262,29 @@
     <section id="cloudStorageSection" hidden>
       <div class="section-intro"><div class="eyebrow">Infrastructure</div><h2>Cloud &amp; Storage Monitoring</h2><p class="sub">Aggregate Supabase usage only. No transaction contents, object names or storage paths are exposed.</p></div>
       <div id="cloudStorageStatus" class="statusline" role="status" aria-live="polite" hidden></div>
-      <div class="metric-grid">
-        <article class="metric-card"><span>Total database size</span><strong id="cloudDatabaseSize">—</strong><small>Includes database tables and indexes</small></article>
-        <article class="metric-card"><span>Encrypted records table</span><strong id="cloudRecordsSize">—</strong><small>Table and index footprint</small></article>
-        <article class="metric-card"><span>Storage objects</span><strong id="cloudObjectCount">—</strong><small>Across Supabase Storage</small></article>
-        <article class="metric-card"><span>Storage used</span><strong id="cloudObjectSize">—</strong><small>Based on object metadata</small></article>
+      <div class="quota-grid">
+        <article class="quota-card">
+          <div class="quota-heading"><span>Total database size</span><span class="quota-plan">Free plan · 500 MB</span></div>
+          <div class="quota-value"><strong id="cloudDatabaseSize">—</strong><span>/ 500 MB</span></div>
+          <div class="quota-track" role="progressbar" aria-label="Database quota used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="cloudDatabaseBar"></i></div>
+          <div class="quota-foot"><strong id="cloudDatabasePercent">—</strong><span id="cloudDatabaseRemaining">Remaining: —</span></div>
+          <small>Project database size. Supabase's 500 MB database quota is separate from its disk capacity.</small>
+        </article>
+        <article class="quota-card">
+          <div class="quota-heading"><span>File storage</span><span class="quota-plan">Free plan · 1 GB</span></div>
+          <div class="quota-value"><strong id="cloudObjectSize">—</strong><span>/ 1 GB</span></div>
+          <div class="quota-track" role="progressbar" aria-label="File storage quota used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="cloudStorageBar"></i></div>
+          <div class="quota-foot"><strong id="cloudStoragePercent">—</strong><span id="cloudStorageRemaining">Remaining: —</span></div>
+          <small>Storage object usage from Supabase Storage metadata.</small>
+        </article>
+      </div>
+      <div class="metric-grid cloud-detail-grid">
+        <article class="metric-card"><span>Encrypted records table</span><strong id="cloudRecordsSize">—</strong><small>Table and index footprint; included in database quota above.</small></article>
+        <article class="metric-card"><span>Storage objects</span><strong id="cloudObjectCount">—</strong><small>Number of objects stored in Supabase Storage.</small></article>
+      </div>
+      <div class="quota-grid quota-secondary">
+        <article class="quota-card quota-unavailable"><div class="quota-heading"><span>Database disk capacity</span><span class="quota-plan">Free plan · 2 GB disk</span></div><p>Live disk usage is not currently available through this metrics endpoint.</p></article>
+        <article class="quota-card quota-unavailable"><div class="quota-heading"><span>Egress allowance</span><span class="quota-plan">5 GB uncached + 5 GB cached</span></div><p>Live billing-period egress usage is not currently available through this metrics endpoint.</p></article>
       </div>
       <div class="panel overview-note">
         <div class="panel-head"><h2>Storage policy</h2><span class="pill">Monitoring only</span></div>
