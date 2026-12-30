@@ -1464,3 +1464,17 @@ details summary::-webkit-details-marker {
   .history-filter-grid { gap: 7px; }
   .history-filters input, .history-filters select { font-size: 13px; padding: 0 7px; }
 }
+
+
+/* SETTINGS FEEDBACK */
+.feedback-group { padding: 14px; display: flex; flex-direction: column; gap: 9px; }
+.feedback-intro { display: flex; flex-direction: column; gap: 4px; margin-bottom: 3px; }
+.feedback-intro strong { font-size: 15px; }
+.feedback-intro small, .feedback-status { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.feedback-group label { font-size: 13px; font-weight: 600; }
+.feedback-group select, .feedback-group textarea { width: 100%; border: 0; border-radius: 11px; padding: 11px 12px; background: var(--bg); color: var(--text); outline: none; }
+.feedback-group select { min-height: 44px; }
+.feedback-group textarea { min-height: 112px; resize: vertical; line-height: 1.45; }
+.feedback-group select:focus, .feedback-group textarea:focus { box-shadow: 0 0 0 2px var(--accent); }
+.feedback-submit-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.feedback-submit-row .primary { width: auto; min-height: 42px; margin: 0; padding: 0 16px; font-size: 14px; }
