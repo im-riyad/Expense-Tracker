@@ -16,6 +16,10 @@ const corsHeaders = {
   "Vary": "Origin"
 };
 
+const STATUSES = ["new", "reviewing", "planned", "resolved", "closed"] as const;
+const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
+const CATEGORIES = ["suggestion", "bug"] as const;
+
 function json(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
     status,
@@ -29,12 +33,16 @@ function json(status: number, body: Record<string, unknown>) {
 
 async function authenticate(request: Request) {
   const authorization = request.headers.get("Authorization") || "";
-  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\\s+(.+)$/i);
   if (!match) return null;
 
   const { data, error } = await admin.auth.getUser(match[1]);
   if (error || !data.user || !data.user.email_confirmed_at) return null;
   return data.user;
+}
+
+function validId(value: unknown): value is number {
+  return Number.isSafeInteger(value) && Number(value) > 0;
 }
 
 Deno.serve(async (request: Request) => {
@@ -56,17 +64,171 @@ Deno.serve(async (request: Request) => {
   try {
     const user = await authenticate(request);
     if (!user) return json(401, { ok: false, error: "A verified sign-in is required." });
-
-    const body = await request.json().catch(() => ({}));
-    if (body?.action !== "check") {
-      return json(400, { ok: false, error: "Unsupported developer request." });
+    if (user.id !== DEVELOPER_USER_ID) {
+      return json(403, { ok: false, error: "Developer access is required." });
     }
 
-    return json(200, {
-      ok: true,
-      isDeveloper: user.id === DEVELOPER_USER_ID
-    });
-  } catch {
-    return json(400, { ok: false, error: "Developer authorization check failed." });
+    const body = await request.json().catch(() => ({}));
+    const action = body?.action;
+
+    if (action === "check") {
+      return json(200, { ok: true, isDeveloper: true });
+    }
+
+    if (action === "feedback_list") {
+      const requestedLimit = Number(body.limit);
+      const requestedOffset = Number(body.offset);
+      const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 100) : 50;
+      const offset = Number.isInteger(requestedOffset) ? Math.max(requestedOffset, 0) : 0;
+
+      let query = admin
+        .from("user_feedback")
+        .select("id, category, message, created_at, status, priority, updated_at", { count: "exact" })
+        .order("created_at", { ascending: false })
+        .range(offset, offset + limit - 1);
+
+      if (typeof body.status === "string" && STATUSES.includes(body.status)) {
+        query = query.eq("status", body.status);
+      }
+      if (typeof body.category === "string" && CATEGORIES.includes(body.category)) {
+        query = query.eq("category", body.category);
+      }
+
+      const { data, error, count } = await query;
+      if (error) throw error;
+      return json(200, { ok: true, items: data || [], total: count || 0, limit, offset });
+    }
+
+    if (action === "feedback_get") {
+      if (!validId(body.feedbackId)) {
+        return json(400, { ok: false, error: "A valid feedback ID is required." });
+      }
+
+      const [feedbackResult, notesResult, eventsResult] = await Promise.all([
+        admin.from("user_feedback")
+          .select("id, category, message, created_at, status, priority, updated_at")
+          .eq("id", body.feedbackId)
+          .maybeSingle(),
+        admin.from("user_feedback_notes")
+          .select("id, note, created_at")
+          .eq("feedback_id", body.feedbackId)
+          .order("created_at", { ascending: false }),
+        admin.from("user_feedback_events")
+          .select("id, event_type, old_value, new_value, created_at")
+          .eq("feedback_id", body.feedbackId)
+          .order("created_at", { ascending: false })
+      ]);
+
+      if (feedbackResult.error) throw feedbackResult.error;
+      if (notesResult.error) throw notesResult.error;
+      if (eventsResult.error) throw eventsResult.error;
+      if (!feedbackResult.data) return json(404, { ok: false, error: "Feedback not found." });
+
+      return json(200, {
+        ok: true,
+        feedback: feedbackResult.data,
+        notes: notesResult.data || [],
+        events: eventsResult.data || []
+      });
+    }
+
+    if (action === "feedback_update") {
+      if (!validId(body.feedbackId)) {
+        return json(400, { ok: false, error: "A valid feedback ID is required." });
+      }
+
+      const changes: Record<string, string> = {};
+      if (body.status !== undefined) {
+        if (!STATUSES.includes(body.status)) {
+          return json(400, { ok: false, error: "Invalid feedback status." });
+        }
+        changes.status = body.status;
+      }
+      if (body.priority !== undefined) {
+        if (!PRIORITIES.includes(body.priority)) {
+          return json(400, { ok: false, error: "Invalid feedback priority." });
+        }
+        changes.priority = body.priority;
+      }
+      if (Object.keys(changes).length === 0) {
+        return json(400, { ok: false, error: "No valid feedback changes were supplied." });
+      }
+
+      const { data: existing, error: readError } = await admin
+        .from("user_feedback")
+        .select("id, status, priority")
+        .eq("id", body.feedbackId)
+        .maybeSingle();
+      if (readError) throw readError;
+      if (!existing) return json(404, { ok: false, error: "Feedback not found." });
+
+      const updates: Record<string, string> = { ...changes, updated_at: new Date().toISOString() };
+      const { data: updated, error: updateError } = await admin
+        .from("user_feedback")
+        .update(updates)
+        .eq("id", body.feedbackId)
+        .select("id, category, message, created_at, status, priority, updated_at")
+        .single();
+      if (updateError) throw updateError;
+
+      const auditRows = Object.entries(changes)
+        .filter(([field, value]) => existing[field] !== value)
+        .map(([field, value]) => ({
+          feedback_id: body.feedbackId,
+          developer_user_id: user.id,
+          event_type: field === "status" ? "status_changed" : "priority_changed",
+          old_value: existing[field],
+          new_value: value
+        }));
+
+      if (auditRows.length) {
+        const { error: auditError } = await admin.from("user_feedback_events").insert(auditRows);
+        if (auditError) throw auditError;
+      }
+      return json(200, { ok: true, feedback: updated });
+    }
+
+    if (action === "feedback_add_note") {
+      if (!validId(body.feedbackId)) {
+        return json(400, { ok: false, error: "A valid feedback ID is required." });
+      }
+      if (typeof body.note !== "string" || !body.note.trim() || body.note.trim().length > 4000) {
+        return json(400, { ok: false, error: "Notes must contain 1–4000 characters." });
+      }
+
+      const { data: exists, error: existsError } = await admin
+        .from("user_feedback")
+        .select("id")
+        .eq("id", body.feedbackId)
+        .maybeSingle();
+      if (existsError) throw existsError;
+      if (!exists) return json(404, { ok: false, error: "Feedback not found." });
+
+      const { data: note, error: noteError } = await admin
+        .from("user_feedback_notes")
+        .insert({
+          feedback_id: body.feedbackId,
+          developer_user_id: user.id,
+          note: body.note.trim()
+        })
+        .select("id, note, created_at")
+        .single();
+      if (noteError) throw noteError;
+
+      const { error: eventError } = await admin.from("user_feedback_events").insert({
+        feedback_id: body.feedbackId,
+        developer_user_id: user.id,
+        event_type: "note_added",
+        new_value: "Private developer note added"
+      });
+      if (eventError) throw eventError;
+
+      return json(200, { ok: true, note });
+    }
+
+    return json(400, { ok: false, error: "Unsupported developer request." });
+  } catch (error) {
+    console.error("Developer API request failed:", error);
+    return json(500, { ok: false, error: "The developer request could not be completed." });
   }
 });
