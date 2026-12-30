@@ -146,10 +146,25 @@ async function loadCloudStorage() {
   try {
     const data = await api('cloud_storage_metrics');
     const m = data.metrics;
-    $('cloudDatabaseSize').textContent = formatBytes(m.databaseSizeBytes);
+    const databaseLimit = 500 * 1024 * 1024;
+    const storageLimit = 1024 * 1024 * 1024;
+    const databaseBytes = Math.max(0, Number(m.databaseSizeBytes) || 0);
+    const storageBytes = Math.max(0, Number(m.storageObjectsSizeBytes) || 0);
+    const setQuota = (used, limit, valueId, barId, percentId, remainingId, progressLabel) => {
+      const percent = limit > 0 ? used / limit * 100 : 0;
+      const safePercent = Math.min(100, Math.max(0, percent));
+      $(valueId).textContent = formatBytes(used);
+      $(barId).style.width = safePercent.toFixed(2) + '%';
+      $(barId).parentElement.setAttribute('aria-valuenow', safePercent.toFixed(2));
+      $(percentId).textContent = percent.toFixed(2) + '% used';
+      $(remainingId).textContent = 'Remaining: ' + formatBytes(Math.max(0, limit - used));
+      if (percent >= 80) $(barId).style.background = 'linear-gradient(90deg,#f59e0b,#d97706)';
+      if (percent >= 95) $(barId).style.background = 'linear-gradient(90deg,#ef4444,#b91c1c)';
+    };
+    setQuota(databaseBytes, databaseLimit, 'cloudDatabaseSize', 'cloudDatabaseBar', 'cloudDatabasePercent', 'cloudDatabaseRemaining');
+    setQuota(storageBytes, storageLimit, 'cloudObjectSize', 'cloudStorageBar', 'cloudStoragePercent', 'cloudStorageRemaining');
     $('cloudRecordsSize').textContent = formatBytes(m.encryptedRecordsSizeBytes);
     $('cloudObjectCount').textContent = Number(m.storageObjectsCount).toLocaleString();
-    $('cloudObjectSize').textContent = formatBytes(m.storageObjectsSizeBytes);
     $('cloudMeasuredAt').textContent = 'Measured ' + formatDate(data.measuredAt);
   } catch (error) {
     status.textContent = error.message;
