@@ -5,6 +5,7 @@ import {
   $,
   CAT_IC,
   CATS,
+  INCOME_CATS,
   state,
   esc,
   today,
@@ -21,6 +22,57 @@ let getSummaryHTML = () => '';
 let editTransaction = () => {};
 let startDebtRepayment = () => {};
 let resolveConflict = async () => {};
+
+const DEFAULT_HISTORY_FILTERS = { search: '', type: 'all', category: 'all', from: '', to: '' };
+let historyFilters = { ...DEFAULT_HISTORY_FILTERS };
+
+function historyFilterHTML() {
+  const categoryOptions = [...CATS, ...INCOME_CATS].map(([name]) =>
+    `<option value="${esc(name)}" ${historyFilters.category === name ? 'selected' : ''}>${esc(name)}</option>`
+  ).join('');
+  return `
+    <section class="history-filters" aria-label="Filter transaction history">
+      <div class="history-filters-heading">
+        <strong>Find transactions</strong>
+        <small>Filters apply to regular history below.</small>
+      </div>
+      <input id="historySearch" type="search" placeholder="Search note, person, category or method" value="${esc(historyFilters.search)}" autocomplete="off">
+      <div class="history-filter-grid">
+        <label><span>Type</span><select id="historyType">
+          <option value="all" ${historyFilters.type === 'all' ? 'selected' : ''}>All types</option>
+          <option value="expense" ${historyFilters.type === 'expense' ? 'selected' : ''}>Expense</option>
+          <option value="income" ${historyFilters.type === 'income' ? 'selected' : ''}>Income</option>
+          <option value="debt" ${historyFilters.type === 'debt' ? 'selected' : ''}>Debt</option>
+        </select></label>
+        <label><span>Category</span><select id="historyCategory">
+          <option value="all" ${historyFilters.category === 'all' ? 'selected' : ''}>All categories</option>
+          ${categoryOptions}
+        </select></label>
+        <label><span>From</span><input id="historyFrom" type="date" value="${esc(historyFilters.from)}"></label>
+        <label><span>To</span><input id="historyTo" type="date" value="${esc(historyFilters.to)}"></label>
+      </div>
+      <div class="history-filter-actions">
+        <button type="button" class="primary" id="applyHistoryFilters">Apply filters</button>
+        <button type="button" class="link" id="clearHistoryFilters">Clear</button>
+      </div>
+    </section>
+  `;
+}
+
+function matchesHistoryFilters(item) {
+  if (historyFilters.type !== 'all' && item.type !== historyFilters.type) return false;
+  if (historyFilters.category !== 'all' && item.cat !== historyFilters.category) return false;
+  if (historyFilters.from && item.date < historyFilters.from) return false;
+  if (historyFilters.to && item.date > historyFilters.to) return false;
+  const query = historyFilters.search.trim().toLocaleLowerCase();
+  if (query) {
+    const searchable = [item.note, item.person, item.cat, item.method,
+      item.direction === 'i-owe' ? 'i owe' : item.direction === 'owed-to-me' ? 'owed to me' : ''
+    ].filter(Boolean).join(' ').toLocaleLowerCase();
+    if (!searchable.includes(query)) return false;
+  }
+  return true;
+}
 
 export function configureHistory({
   sumHTML,
@@ -115,6 +167,7 @@ export function renderHist() {
       </div>
       <div class="category-breakdown-list">${categoryRows}</div>
     </section>
+    ${historyFilterHTML()}
     <div class="history-list-heading">Regular history</div>
   `;
 
@@ -125,13 +178,15 @@ export function renderHist() {
     return;
   }
 
-  const list = [...state.items].filter(item => item.deletedAt == null).sort((a, b) => {
+  const list = [...state.items].filter(item => item.deletedAt == null && matchesHistoryFilters(item)).sort((a, b) => {
     return b.date.localeCompare(a.date) || b.ts - a.ts;
   });
 
   const deletedConflicts = state.items.filter(item => item.deletedAt != null && item.syncConflict);
 
   const shown = list.slice(0, state.histLimit);
+
+  if (!list.length) html += '<div class="empty-s">No transactions match these filters.</div>';
 
   let currentDate = null;
   let buffer = '';
@@ -274,6 +329,31 @@ export function setupHistory() {
   initialized = true;
 
   $('#v-hist').addEventListener('click', async event => {
+    if (event.target.closest('#applyHistoryFilters')) {
+      const from = $('#historyFrom').value;
+      const to = $('#historyTo').value;
+      if (from && to && from > to) {
+        toast('The start date must be before the end date.');
+        return;
+      }
+      historyFilters = {
+        search: $('#historySearch').value,
+        type: $('#historyType').value,
+        category: $('#historyCategory').value,
+        from,
+        to
+      };
+      state.histLimit = 150;
+      renderHist();
+      return;
+    }
+    if (event.target.closest('#clearHistoryFilters')) {
+      historyFilters = { ...DEFAULT_HISTORY_FILTERS };
+      state.histLimit = 150;
+      renderHist();
+      return;
+    }
+
     const repayButton = event.target.closest('[data-repay]');
     if (repayButton) {
       startDebtRepayment(repayButton.dataset.repay);
