@@ -5,26 +5,79 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111827">
   <meta name="robots" content="noindex,nofollow">
-  <title>Developer Access · ExpenseTracker</title>
+  <title>Developer Control Center · ExpenseTracker</title>
   <style>
     *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f3f4f6;color:#111827;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
-    main{width:min(100%,420px);padding:32px;background:#fff;border:1px solid #e5e7eb;border-radius:18px;box-shadow:0 16px 48px #11182712}
-    .mark{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:#111827;color:#fff;font-weight:700;font-size:21px}
-    h1{margin:22px 0 6px;font-size:25px;letter-spacing:-.6px}
-    p{color:#6b7280;margin:0 0 22px}
-    label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}
-    input{width:100%;padding:12px 13px;border:1px solid #d1d5db;border-radius:9px;font:inherit;background:#fff;color:#111827}
-    input:focus{outline:2px solid #9ca3af;outline-offset:1px}
-    button{width:100%;margin-top:18px;padding:12px;border:0;border-radius:9px;background:#111827;color:#fff;font:600 14px system-ui;cursor:pointer}
+    :root{color-scheme:light;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--paper:#f5f6f8;--white:#fff;--dark:#111827}
+    body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+    button,input,select,textarea{font:inherit}
+    button{cursor:pointer}
     button:disabled{opacity:.55;cursor:wait}
-    #status{margin-top:18px;padding:12px;border-radius:9px;background:#f3f4f6;color:#374151;font-size:14px;overflow-wrap:anywhere}
-    #status[hidden],#signOut[hidden]{display:none}
-    .fine{margin:18px 0 0;font-size:12px;color:#9ca3af}
+    .topbar{background:#fff;border-bottom:1px solid var(--line);padding:16px max(20px,calc((100vw - 1180px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px}
+    .brand{display:flex;align-items:center;gap:12px;font-weight:750;font-size:16px}
+    .mark{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;background:var(--dark);color:#fff;font-size:18px}
+    .top-actions{display:flex;align-items:center;gap:12px}
+    .eyebrow{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700}
+    .wrap{width:min(1180px,calc(100% - 40px));margin:30px auto}
+    h1{font-size:27px;letter-spacing:-.7px;margin:0 0 4px}
+    h2{font-size:17px;margin:0}
+    h3{font-size:15px;margin:0}
+    .sub{color:var(--muted);margin:0}
+    .btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:9px 13px;font-weight:650}
+    .btn.primary{background:var(--dark);border-color:var(--dark);color:#fff}
+    .btn.small{padding:6px 9px;font-size:12px}
+    .filters{display:grid;grid-template-columns:minmax(200px,1fr) 190px 170px auto;gap:10px;margin:22px 0 16px}
+    input,select,textarea{width:100%;border:1px solid #d1d5db;border-radius:9px;padding:10px 11px;background:#fff;color:var(--ink);min-width:0}
+    textarea{resize:vertical;min-height:90px}
+    input:focus,select:focus,textarea:focus{outline:2px solid #9ca3af;outline-offset:1px}
+    .layout{display:grid;grid-template-columns:minmax(300px,.9fr) minmax(0,1.1fr);gap:16px;align-items:start}
+    .panel{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+    .panel-head{padding:15px 17px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px}
+    .count{color:var(--muted);font-size:12px}
+    .feedback-list{max-height:680px;overflow:auto}
+    .feedback-item{display:block;width:100%;text-align:left;padding:15px 17px;border:0;border-bottom:1px solid #eef0f2;background:#fff;color:inherit}
+    .feedback-item:hover,.feedback-item.active{background:#f8fafc}
+    .feedback-item.active{box-shadow:inset 3px 0 var(--dark)}
+    .item-top,.item-meta,.detail-title-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .item-meta{justify-content:flex-start;flex-wrap:wrap;margin-top:8px;color:var(--muted);font-size:12px}
+    .preview{margin:8px 0 0;color:#4b5563;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+    .pill{display:inline-flex;align-items:center;border-radius:999px;background:#f3f4f6;padding:3px 8px;font-size:11px;font-weight:700;text-transform:capitalize}
+    .pill.bug{background:#fff1f2;color:#9f1239}
+    .pill.suggestion{background:#eff6ff;color:#1d4ed8}
+    .empty{padding:32px 18px;text-align:center;color:var(--muted)}
+    .detail{padding:19px}
+    .detail-message{white-space:pre-wrap;overflow-wrap:anywhere;margin:17px 0;padding:15px;background:#f8fafc;border:1px solid #eef0f2;border-radius:10px}
+    .controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}
+    label{display:block;font-size:12px;font-weight:700;color:#4b5563;margin-bottom:6px}
+    .section{border-top:1px solid var(--line);padding-top:17px;margin-top:19px}
+    .section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+    .note-form{display:grid;gap:9px}
+    .note,.event{padding:11px 12px;border:1px solid var(--line);border-radius:9px;margin-top:8px}
+    .note p,.event p{margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+    .note small,.event small{color:var(--muted)}
+    .event{background:#fafafa}
+    .statusline{margin:0 0 14px;padding:11px 13px;border-radius:9px;background:#eef2ff;color:#3730a3}
+    .statusline[hidden]{display:none}
+    #loginCard{width:min(420px,calc(100% - 36px));margin:9vh auto;background:#fff;border:1px solid var(--line);border-radius:16px;padding:30px;box-shadow:0 16px 48px #11182712}
+    #loginCard h1{margin:18px 0 5px}
+    #loginCard p{color:var(--muted);margin:0 0 22px}
+    #loginForm label{margin:14px 0 6px}
+    #loginForm button{width:100%;margin-top:18px}
+    #loginStatus{margin-top:16px;padding:11px;border-radius:9px;background:#f3f4f6;overflow-wrap:anywhere}
+    #loginStatus[hidden]{display:none}
+    #app[hidden],#loginCard[hidden]{display:none}
+    .foot{margin:18px 0;color:#9ca3af;font-size:12px;text-align:center}
+    @media(max-width:800px){.layout{grid-template-columns:1fr}.feedback-list{max-height:420px}.filters{grid-template-columns:1fr 1fr}.filters input{grid-column:1/-1}}
+    @media(max-width:480px){.wrap{width:calc(100% - 24px);margin:20px auto}.topbar{padding:12px}.topbar .eyebrow{display:none}.filters{grid-template-columns:1fr}.filters input{grid-column:auto}.controls{grid-template-columns:1fr}.detail{padding:14px}}
   </style>
 </head>
 <body>
-  <main>
+  <header class="topbar">
+    <div class="brand"><div class="mark" aria-hidden="true">E</div><div>ExpenseTracker <div class="eyebrow">Developer Control Center</div></div></div>
+    <div class="top-actions"><span class="eyebrow">Restricted developer access</span><button class="btn small" id="signOut" type="button" hidden>Sign out</button></div>
+  </header>
+
+  <main id="loginCard">
     <div class="mark" aria-hidden="true">E</div>
     <h1>Developer access</h1>
     <p>Sign in with your dedicated, verified developer account.</p>
@@ -33,12 +86,43 @@
       <input id="email" type="email" autocomplete="username" required>
       <label for="password">Cloud password</label>
       <input id="password" type="password" autocomplete="current-password" required>
-      <button id="submitButton" type="submit">Verify developer access</button>
+      <button class="btn primary" id="submitButton" type="submit">Verify developer access</button>
     </form>
-    <div id="status" role="status" aria-live="polite" hidden></div>
-    <button id="signOut" type="button" hidden>Sign out</button>
-    <p class="fine">This portal does not load or display personal financial records.</p>
+    <div id="loginStatus" role="status" aria-live="polite" hidden></div>
+    <p class="foot">This portal does not load or display personal financial records.</p>
   </main>
+
+  <main id="app" class="wrap" hidden>
+    <div>
+      <div class="eyebrow">Support operations</div>
+      <h1>Feedback Manager</h1>
+      <p class="sub">Review suggestions and problem reports submitted from ExpenseTracker.</p>
+    </div>
+    <div id="appStatus" class="statusline" role="status" aria-live="polite" hidden></div>
+    <section class="filters" aria-label="Feedback filters">
+      <input id="search" type="search" placeholder="Search feedback text…" aria-label="Search feedback">
+      <select id="statusFilter" aria-label="Filter by status">
+        <option value="">All statuses</option><option value="new">New</option><option value="reviewing">Reviewing</option><option value="planned">Planned</option><option value="resolved">Resolved</option><option value="closed">Closed</option>
+      </select>
+      <select id="categoryFilter" aria-label="Filter by category">
+        <option value="">All types</option><option value="bug">Problem reports</option><option value="suggestion">Suggestions</option>
+      </select>
+      <button class="btn" id="refresh" type="button">Refresh</button>
+    </section>
+    <div class="layout">
+      <section class="panel">
+        <div class="panel-head"><h2>Submissions</h2><span class="count" id="resultCount">Loading…</span></div>
+        <div id="feedbackList" class="feedback-list"><div class="empty">Loading feedback…</div></div>
+        <div class="panel-head"><button class="btn small" id="loadMore" type="button" hidden>Load more</button><span class="count" id="pageInfo"></span></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Feedback details</h2><span class="count" id="selectedId">No selection</span></div>
+        <div id="feedbackDetail" class="detail"><div class="empty">Select a submission to review its details.</div></div>
+      </section>
+    </div>
+    <p class="foot">Private developer workspace · Feedback only · No personal transaction data</p>
+  </main>
+
   <script src="../js/vendor/supabase.js"></script>
   <script type="module" src="./developer-login.js"></script>
 </body>
