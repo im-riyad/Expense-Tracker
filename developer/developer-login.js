@@ -92,7 +92,16 @@ async function loadOverview() {
     $('metricFeedback').textContent = Number(m.totalFeedback).toLocaleString();
     $('metricNewFeedback').textContent = Number(m.newFeedback).toLocaleString();
     $('metricBugs').textContent = Number(m.bugReports).toLocaleString();
-    $('metricRecords').textContent = Number(m.encryptedRecords).toLocaleString();
+    $('metricRecords').textContent = m.encryptedRecords == null ? '—' : Number(m.encryptedRecords).toLocaleString();
+    if (data.warnings?.length) {
+      status.textContent = 'Some metrics could not be loaded: ' + data.warnings.map(item => {
+        const detail = item.error?.code || item.error?.message || 'Unknown server error';
+        return item.metric + ' (' + detail + ')';
+      }).join('; ');
+      status.hidden = false;
+      status.style.background = '#fff7ed';
+      status.style.color = '#9a3412';
+    }
   } catch (error) {
     status.textContent = error.message;
     status.hidden = false;
