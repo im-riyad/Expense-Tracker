@@ -110,8 +110,44 @@ async function loadOverview() {
   }
 }
 
+async function loadMonitoring() {
+  const status = $('monitoringStatus');
+  status.hidden = true;
+  try {
+    const data = await api('monitoring_data');
+    const m = data.metrics;
+    $('monitor24h').textContent = Number(m.last24h).toLocaleString();
+    $('monitor7d').textContent = Number(m.last7d).toLocaleString();
+    $('monitorRuntime').textContent = Number(m.runtimeErrors).toLocaleString();
+    $('monitorRejections').textContent = Number(m.unhandledRejections).toLocaleString();
+    $('monitorSync').textContent = Number(m.syncFailures).toLocaleString();
+    const events = data.events || [];
+    $('monitoringEvents').innerHTML = events.length ? events.map(item => {
+      const labels = {
+        runtime_error: 'JavaScript runtime error',
+        unhandled_rejection: 'Unhandled promise rejection',
+        sync_failure: 'Cloud sync failure',
+        service_worker_failure: 'Service-worker failure'
+      };
+      return '<div class="feedback-item"><div class="item-top"><strong>' +
+        escapeHTML(labels[item.event_type] || item.event_type) +
+        '</strong><span class="pill">' + escapeHTML(item.app_version) + '</span></div>' +
+        '<div class="item-meta"><span>' + escapeHTML(item.browser_family) +
+        '</span><span>' + escapeHTML(item.device_type) +
+        '</span><span>' + escapeHTML(item.error_name || 'No error class') +
+        '</span><span>' + escapeHTML(formatDate(item.created_at)) +
+        '</span></div></div>';
+    }).join('') : '<div class="empty">No operational events have been recorded yet.</div>';
+  } catch (error) {
+    status.textContent = error.message;
+    status.hidden = false;
+    status.style.background = '#fff1f2';
+    status.style.color = '#9f1239';
+  }
+}
+
 function activateSection(sectionId) {
-  ['overviewSection', 'feedbackSection'].forEach(id => {
+  ['overviewSection', 'feedbackSection', 'monitoringSection'].forEach(id => {
     $(id).hidden = id !== sectionId;
   });
   document.querySelectorAll('.nav-button').forEach(button => {
@@ -119,6 +155,7 @@ function activateSection(sectionId) {
   });
   if (sectionId === 'overviewSection') loadOverview();
   if (sectionId === 'feedbackSection') loadFeedback().catch(error => showAppStatus(error.message, true));
+  if (sectionId === 'monitoringSection') loadMonitoring();
 }
 
 function renderFeedbackItems(items, append = false) {
@@ -252,6 +289,7 @@ document.querySelectorAll('.nav-button').forEach(button => {
   button.addEventListener('click', () => activateSection(button.dataset.section));
 });
 $('refreshOverview').addEventListener('click', loadOverview);
+$('refreshMonitoring').addEventListener('click', loadMonitoring);
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
