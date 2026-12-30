@@ -283,8 +283,27 @@
         <article class="metric-card"><span>Storage objects</span><strong id="cloudObjectCount">—</strong><small>Number of objects stored in Supabase Storage.</small></article>
       </div>
       <div class="quota-grid quota-secondary">
-        <article class="quota-card quota-unavailable"><div class="quota-heading"><span>Database disk capacity</span><span class="quota-plan">Free plan · 2 GB disk</span></div><p>Live disk usage is not currently available through this metrics endpoint.</p></article>
-        <article class="quota-card quota-unavailable"><div class="quota-heading"><span>Egress allowance</span><span class="quota-plan">5 GB uncached + 5 GB cached</span></div><p>Live billing-period egress usage is not currently available through this metrics endpoint.</p></article>
+        <article class="quota-card" id="cloudDiskQuota" hidden>
+          <div class="quota-heading"><span>Database disk usage estimate</span><span class="quota-plan">Free plan · 2 GB disk</span></div>
+          <div class="quota-value"><strong id="cloudDiskSize">—</strong><span>/ 2 GB</span></div>
+          <div class="quota-track" role="progressbar" aria-label="Estimated database disk usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="cloudDiskBar"></i></div>
+          <div class="quota-foot"><strong id="cloudDiskPercent">—</strong><span id="cloudDiskRemaining">Remaining: —</span></div>
+          <small id="cloudDiskBreakdown">Database and WAL breakdown.</small>
+          <small>Estimate includes database data and WAL files. Supabase system-reserved disk overhead is excluded, so this is not an exact physical-disk reading.</small>
+        </article>
+        <article class="quota-card quota-unavailable" id="cloudDiskUnavailable">Database disk metrics are loading…</article>
+        <article class="quota-card" id="cloudEgressQuota" hidden>
+          <div class="quota-heading"><span>Uncached egress</span><span class="quota-plan">Free plan · 5 GB / billing cycle</span></div>
+          <div class="quota-value"><strong id="cloudUncachedEgress">—</strong><span>/ 5 GB</span></div>
+          <div class="quota-track" role="progressbar" aria-label="Uncached egress quota used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="cloudUncachedEgressBar"></i></div>
+          <div class="quota-foot"><strong id="cloudUncachedEgressPercent">—</strong><span id="cloudUncachedEgressRemaining">Remaining: —</span></div>
+          <div class="quota-heading"><span>Cached egress</span><span class="quota-plan">Free plan · 5 GB / billing cycle</span></div>
+          <div class="quota-value"><strong id="cloudCachedEgress">—</strong><span>/ 5 GB</span></div>
+          <div class="quota-track" role="progressbar" aria-label="Cached egress quota used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="cloudCachedEgressBar"></i></div>
+          <div class="quota-foot"><strong id="cloudCachedEgressPercent">—</strong><span id="cloudCachedEgressRemaining">Remaining: —</span></div>
+          <small id="cloudEgressCycle"></small><small id="cloudEgressMeasuredAt"></small>
+        </article>
+        <article class="quota-card quota-unavailable" id="cloudEgressUnavailable">Egress usage is loading…</article>
       </div>
       <div class="panel overview-note">
         <div class="panel-head"><h2>Storage policy</h2><span class="pill">Monitoring only</span></div>
