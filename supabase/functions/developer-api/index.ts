@@ -207,50 +207,27 @@ Deno.serve(async (request: Request) => {
         return json(200, { ok: true, available: false, reason: "Management API credentials are not configured." });
       }
 
-      const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
-      const subscriptionResponse = await fetch(
-        `https://api.supabase.com/v2/organizations/${encodeURIComponent(orgSlug)}/billing/subscription`,
-        { headers }
-      );
-      if (!subscriptionResponse.ok) {
-        const errorBody = await subscriptionResponse.text();
-        let errorDetail = "";
-        try {
-          const parsed = JSON.parse(errorBody);
-          errorDetail = typeof parsed === "string"
-            ? parsed
-            : JSON.stringify(parsed);
-        } catch {
-          errorDetail = errorBody.slice(0, 240);
-        }
-        console.error("Supabase billing subscription lookup failed:", subscriptionResponse.status, errorDetail);
-        return json(200, {
-          ok: true,
-          available: false,
-          reason: `Billing API returned HTTP ${subscriptionResponse.status}.${errorDetail ? " " + errorDetail.slice(0, 240) : ""}`
-        });
-      }
-      const subscription = await subscriptionResponse.json();
-      const cycle = subscription?.data?.attributes?.billing_cycle;
-      if (!cycle?.start || !cycle?.end) {
-        return json(200, { ok: true, available: false, reason: "Supabase did not return the current billing cycle." });
-      }
-
+      // The billing-subscription endpoint is unavailable for some organizations.
+      // Use a rolling 30-day window instead; the usage meter supports up to 60 days.
+      const end = new Date();
+      const startDate = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
+      const cycleStart = startDate.toISOString();
+      const cycleEnd = end.toISOString();
       const query = new URLSearchParams({
-        start_at: cycle.start,
-        end_at: cycle.end,
+        start_at: cycleStart,
+        end_at: cycleEnd,
         project_refs: "ybaqmyftietojhyecdos"
       });
       const usageResponse = await fetch(
         `https://api.supabase.com/v2/organizations/${encodeURIComponent(orgSlug)}/usage/meters/egress?${query.toString()}`,
-        { headers }
+        { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } }
       );
       if (!usageResponse.ok) {
         const errorBody = await usageResponse.text();
         let errorDetail = "";
         try {
           const parsed = JSON.parse(errorBody);
-          errorDetail = String(parsed.message || parsed.error || parsed.msg || "");
+          errorDetail = typeof parsed === "string" ? parsed : JSON.stringify(parsed);
         } catch {
           errorDetail = errorBody.slice(0, 240);
         }
@@ -261,6 +238,7 @@ Deno.serve(async (request: Request) => {
           reason: `Egress API returned HTTP ${usageResponse.status}.${errorDetail ? " " + errorDetail.slice(0, 240) : ""}`
         });
       }
+
       const usage = await usageResponse.json();
       const variants = usage?.data?.attributes?.summary?.variants || [];
       const uncached = variants.find((item: { variant?: string }) => item.variant === "uncached");
@@ -270,8 +248,9 @@ Deno.serve(async (request: Request) => {
         available: true,
         uncachedBytes: uncached ? Number(uncached.quantity) : 0,
         cachedBytes: cached ? Number(cached.quantity) : 0,
-        cycleStart: cycle.start,
-        cycleEnd: cycle.end,
+        cycleStart,
+        cycleEnd,
+        windowType: "rolling_30_days",
         measuredAt: new Date().toISOString()
       });
     }
