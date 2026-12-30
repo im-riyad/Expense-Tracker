@@ -176,7 +176,7 @@ async function loadMonitoring() {
 }
 
 function activateSection(sectionId) {
-  ['overviewSection', 'feedbackSection', 'monitoringSection'].forEach(id => {
+  ['overviewSection', 'feedbackSection', 'monitoringSection', 'cloudStorageSection'].forEach(id => {
     $(id).hidden = id !== sectionId;
   });
   document.querySelectorAll('.nav-button').forEach(button => {
