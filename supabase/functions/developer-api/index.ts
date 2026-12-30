@@ -201,8 +201,8 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "cloud_egress_metrics") {
-      const token = Deno.env.get("SUPABASE_MANAGEMENT_API_TOKEN") || "";
-      const orgSlug = Deno.env.get("SUPABASE_ORG_SLUG") || "";
+      const token = Deno.env.get("MANAGEMENT_API_TOKEN") || "";
+      const orgSlug = Deno.env.get("MANAGEMENT_ORG_SLUG") || "";
       if (!token || !orgSlug) {
         return json(200, { ok: true, available: false, reason: "Management API credentials are not configured." });
       }
