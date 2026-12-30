@@ -18,15 +18,18 @@ import { toast, ask, CANCEL } from './ui.js';
 
 let getSummaryHTML = () => '';
 let editTransaction = () => {};
+let startDebtRepayment = () => {};
 let resolveConflict = async () => {};
 
 export function configureHistory({
   sumHTML,
   startEdit,
+  startRepayment,
   onResolveConflict
 }) {
   getSummaryHTML = sumHTML;
   editTransaction = startEdit;
+  startDebtRepayment = startRepayment;
   resolveConflict = onResolveConflict;
 }
 
@@ -56,6 +59,13 @@ function dayLabel(date) {
 
 export function renderHist() {
   let html = getSummaryHTML(true);
+
+  const activeDebts = state.items.filter(item => item.type === 'debt' && item.deletedAt == null);
+  if (activeDebts.length) {
+    const owedByMe = activeDebts.filter(item => item.direction === 'i-owe').reduce((sum, item) => sum + Math.max(0, item.amount - (item.repayments || []).reduce((paid, payment) => paid + Number(payment.amount || 0), 0)), 0);
+    const owedToMe = activeDebts.filter(item => item.direction === 'owed-to-me').reduce((sum, item) => sum + Math.max(0, item.amount - (item.repayments || []).reduce((paid, payment) => paid + Number(payment.amount || 0), 0)), 0);
+    html += `<section class="debt-summary"><div><small>I owe</small><strong>${money(owedByMe)}</strong></div><div><small>Owed to me</small><strong>${money(owedToMe)}</strong></div></section>`;
+  }
 
   if (!state.items.length) {
     $('#v-hist').innerHTML = html
@@ -104,34 +114,56 @@ export function renderHist() {
       dayExpense += item.amount;
     }
 
-    buffer += `
-      <button class="tx" data-id="${esc(item.id)}">
-        <span class="ic">
-          ${CAT_IC[item.cat] || '✨'}
-        </span>
-
-        <span class="mid">
-          <b>${esc(item.note || item.cat)}</b>
-          <small>
-            ${esc(item.cat)} · ${esc(item.method)}
-          </small>
-        </span>
-
-        <span class="a ${item.type}">
-          ${item.type === 'income' ? '+' : '−'}${money(item.amount)}
-        </span>
-      </button>
-      ${item.syncConflict ? `
-        <div class="sync-conflict" style="padding:10px 12px;margin:0 0 10px;border:1px solid var(--line);border-radius:12px">
-          <strong>Conflicting edit detected</strong>
-          <small style="display:block;margin:5px 0 9px">This device and the cloud have different versions. Choose which version to keep.</small>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="lnk" data-conflict-local="${esc(item.id)}">Keep this device's edit</button>
-            <button type="button" class="lnk" data-conflict-cloud="${esc(item.id)}">Use cloud version</button>
+    if (item.type === 'debt') {
+      const repaid = (item.repayments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+      const remaining = Math.max(0, item.amount - repaid);
+      const settled = remaining <= 0.000001;
+      buffer += `
+        <div class="debt-entry">
+          <button class="tx" data-id="${esc(item.id)}">
+            <span class="ic">${CAT_IC[item.cat] || '🤝'}</span>
+            <span class="mid">
+              <b>${esc(item.person)} · ${esc(item.note || item.cat)}</b>
+              <small>${item.direction === 'i-owe' ? 'I owe' : 'Owed to me'} · ${esc(item.cat)}</small>
+            </span>
+            <span class="a ${item.direction === 'i-owe' ? 'debt-out' : 'debt-in'}">${money(remaining)}</span>
+          </button>
+          <div class="debt-entry-footer">
+            <small>${settled ? 'Settled' : 'Outstanding'} · Original ${money(item.amount)} · Repaid ${money(repaid)}</small>
+            ${settled ? '<span class="settled-label">Settled</span>' : `<button type="button" class="lnk" data-repay="${esc(item.id)}">Record repayment</button>`}
           </div>
+          ${(item.repayments || []).length ? `
+            <details class="repayment-history">
+              <summary>Repayment history (${item.repayments.length})</summary>
+              ${item.repayments.slice().sort((a,b) => String(b.date).localeCompare(String(a.date)) || Number(b.ts || 0) - Number(a.ts || 0)).map(payment => `<div><span>${esc(payment.date)} · ${esc(payment.method)}</span><strong>${money(payment.amount)}</strong></div>`).join('')}
+            </details>
+          ` : ''}
         </div>
-      ` : ''}
-    `;
+      `;
+    } else {
+      buffer += `
+        <button class="tx" data-id="${esc(item.id)}">
+          <span class="ic">${CAT_IC[item.cat] || '✨'}</span>
+          <span class="mid">
+            <b>${esc(item.note || item.cat)}</b>
+            <small>${esc(item.cat)} · ${esc(item.method)}</small>
+          </span>
+          <span class="a ${item.type}">
+            ${item.type === 'income' ? '+' : '−'}${money(item.amount)}
+          </span>
+        </button>
+        ${item.syncConflict ? `
+          <div class="sync-conflict" style="padding:10px 12px;margin:0 0 10px;border:1px solid var(--line);border-radius:12px">
+            <strong>Conflicting edit detected</strong>
+            <small style="display:block;margin:5px 0 9px">This device and the cloud have different versions. Choose which version to keep.</small>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="lnk" data-conflict-local="${esc(item.id)}">Keep this device's edit</button>
+              <button type="button" class="lnk" data-conflict-cloud="${esc(item.id)}">Use cloud version</button>
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
   }
 
   flush();
@@ -179,6 +211,12 @@ export function setupHistory() {
   initialized = true;
 
   $('#v-hist').addEventListener('click', async event => {
+    const repayButton = event.target.closest('[data-repay]');
+    if (repayButton) {
+      startDebtRepayment(repayButton.dataset.repay);
+      return;
+    }
+
     const keepLocal = event.target.closest('[data-conflict-local]');
     const useCloud = event.target.closest('[data-conflict-cloud]');
 
