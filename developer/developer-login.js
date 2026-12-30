@@ -2,17 +2,24 @@
 
 const SUPABASE_URL = 'https://ybaqmyftietojhyecdos.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_W1vw2wMmuLlbe2AYJpBWKg_BbnSdNR2';
+const PAGE_SIZE = 50;
 
-const form = document.getElementById('loginForm');
-const emailInput = document.getElementById('email');
-const passwordInput = document.getElementById('password');
-const submitButton = document.getElementById('submitButton');
-const statusBox = document.getElementById('status');
-const signOutButton = document.getElementById('signOut');
+const $ = id => document.getElementById(id);
+const loginCard = $('loginCard');
+const app = $('app');
+const form = $('loginForm');
+const emailInput = $('email');
+const passwordInput = $('password');
+const submitButton = $('submitButton');
+const loginStatus = $('loginStatus');
+const signOutButton = $('signOut');
+const appStatus = $('appStatus');
+const feedbackList = $('feedbackList');
+const feedbackDetail = $('feedbackDetail');
 
 const supabaseSDK = globalThis.supabase;
 if (!supabaseSDK || typeof supabaseSDK.createClient !== 'function') {
-  showStatus('The authentication service could not be loaded. Refresh and try again.');
+  showLoginStatus('The authentication service could not be loaded. Refresh and try again.');
   submitButton.disabled = true;
 }
 
@@ -29,9 +36,36 @@ const client = supabaseSDK?.createClient(
   }
 );
 
-function showStatus(message) {
-  statusBox.textContent = message;
-  statusBox.hidden = false;
+let selectedFeedbackId = null;
+let feedbackOffset = 0;
+let totalFeedback = 0;
+let currentItems = [];
+
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+}
+
+function formatDate(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return 'Date unavailable';
+  return new Intl.DateTimeFormat(undefined, {
+    year: 'numeric', month: 'short', day: 'numeric',
+    hour: 'numeric', minute: '2-digit'
+  }).format(date);
+}
+
+function showLoginStatus(message) {
+  loginStatus.textContent = message;
+  loginStatus.hidden = false;
+}
+
+function showAppStatus(message, isError = false) {
+  appStatus.textContent = message;
+  appStatus.hidden = !message;
+  appStatus.style.background = isError ? '#fff1f2' : '#eef2ff';
+  appStatus.style.color = isError ? '#9f1239' : '#3730a3';
 }
 
 function setBusy(busy) {
@@ -39,21 +73,154 @@ function setBusy(busy) {
   submitButton.textContent = busy ? 'Checking…' : 'Verify developer access';
 }
 
+async function api(action, extra = {}) {
+  const { data, error } = await client.functions.invoke('developer-api', {
+    body: { action, ...extra }
+  });
+  if (error) throw new Error('Developer API request failed. Please sign in again or refresh.');
+  if (!data?.ok) throw new Error(data?.error || 'The developer request could not be completed.');
+  return data;
+}
+
+function renderFeedbackItems(items, append = false) {
+  const markup = items.map(item => {
+    const active = item.id === selectedFeedbackId ? ' active' : '';
+    return `<button type="button" class="feedback-item${active}" data-feedback-id="${item.id}">
+      <div class="item-top"><strong>#${item.id} · ${escapeHTML(item.category === 'bug' ? 'Problem report' : 'Suggestion')}</strong><span class="pill">${escapeHTML(item.status)}</span></div>
+      <p class="preview">${escapeHTML(item.message)}</p>
+      <div class="item-meta"><span class="pill ${escapeHTML(item.category)}">${escapeHTML(item.category)}</span><span>Priority: ${escapeHTML(item.priority)}</span><span>${escapeHTML(formatDate(item.created_at))}</span></div>
+    </button>`;
+  }).join('');
+
+  if (append) {
+    if (feedbackOffset === 0) feedbackList.innerHTML = '';
+    feedbackList.insertAdjacentHTML('beforeend', markup);
+  } else {
+    feedbackList.innerHTML = markup || '<div class="empty">No feedback matches these filters.</div>';
+  }
+
+  $('resultCount').textContent = `${totalFeedback} total`;
+  $('pageInfo').textContent = currentItems.length ? `Showing ${currentItems.length} of ${totalFeedback}` : '';
+  $('loadMore').hidden = feedbackOffset + PAGE_SIZE >= totalFeedback;
+}
+
+async function loadFeedback({ append = false } = {}) {
+  if (!append) {
+    feedbackOffset = 0;
+    currentItems = [];
+    feedbackList.innerHTML = '<div class="empty">Loading feedback…</div>';
+  }
+  const data = await api('feedback_list', {
+    limit: PAGE_SIZE,
+    offset: feedbackOffset,
+    status: $('statusFilter').value || undefined,
+    category: $('categoryFilter').value || undefined
+  });
+  totalFeedback = data.total;
+  currentItems = append ? [...currentItems, ...data.items] : data.items;
+  renderFeedbackItems(data.items, append);
+  feedbackOffset += data.items.length;
+  if (selectedFeedbackId && !currentItems.some(item => item.id === selectedFeedbackId)) {
+    selectedFeedbackId = null;
+    feedbackDetail.innerHTML = '<div class="empty">Select a submission to review its details.</div>';
+    $('selectedId').textContent = 'No selection';
+  }
+}
+
+function renderDetail(data) {
+  const item = data.feedback;
+  selectedFeedbackId = item.id;
+  $('selectedId').textContent = `#${item.id}`;
+  feedbackDetail.innerHTML = `
+    <div class="detail-title-row"><div><div class="eyebrow">${escapeHTML(item.category === 'bug' ? 'Problem report' : 'Suggestion')}</div><h2>Submission #${item.id}</h2></div><span class="pill ${escapeHTML(item.category)}">${escapeHTML(item.category)}</span></div>
+    <div class="item-meta"><span>Submitted ${escapeHTML(formatDate(item.created_at))}</span><span>Updated ${escapeHTML(formatDate(item.updated_at))}</span></div>
+    <div class="detail-message">${escapeHTML(item.message)}</div>
+    <div class="controls">
+      <div><label for="detailStatus">Status</label><select id="detailStatus">
+        ${['new','reviewing','planned','resolved','closed'].map(v => `<option value="${v}" ${item.status === v ? 'selected' : ''}>${v[0].toUpperCase()+v.slice(1)}</option>`).join('')}
+      </select></div>
+      <div><label for="detailPriority">Priority</label><select id="detailPriority">
+        ${['low','normal','high','urgent'].map(v => `<option value="${v}" ${item.priority === v ? 'selected' : ''}>${v[0].toUpperCase()+v.slice(1)}</option>`).join('')}
+      </select></div>
+    </div>
+    <button class="btn primary" id="saveFeedback" type="button">Save changes</button>
+    <div class="section"><div class="section-head"><h3>Private developer notes</h3><span class="count">Only visible here</span></div>
+      <form class="note-form" id="noteForm"><textarea id="noteText" maxlength="4000" placeholder="Add an internal note…" required></textarea><button class="btn" type="submit">Add private note</button></form>
+      <div id="notesList">${data.notes.length ? data.notes.map(note => `<article class="note"><small>${escapeHTML(formatDate(note.created_at))}</small><p>${escapeHTML(note.note)}</p></article>`).join('') : '<div class="empty">No private notes yet.</div>'}</div>
+    </div>
+    <div class="section"><div class="section-head"><h3>Activity history</h3></div>
+      <div id="eventsList">${data.events.length ? data.events.map(event => `<article class="event"><small>${escapeHTML(formatDate(event.created_at))}</small><p>${escapeHTML(event.event_type.replaceAll('_',' '))}${event.old_value ? `: ${escapeHTML(event.old_value)} → ${escapeHTML(event.new_value)}` : event.new_value ? `: ${escapeHTML(event.new_value)}` : ''}</p></article>`).join('') : '<div class="empty">No changes recorded yet.</div>'}</div>
+    </div>`;
+
+  $('saveFeedback').addEventListener('click', saveFeedbackChanges);
+  $('noteForm').addEventListener('submit', addPrivateNote);
+}
+
+async function openFeedback(id) {
+  selectedFeedbackId = Number(id);
+  document.querySelectorAll('.feedback-item').forEach(button => {
+    button.classList.toggle('active', Number(button.dataset.feedbackId) === selectedFeedbackId);
+  });
+  feedbackDetail.innerHTML = '<div class="empty">Loading submission…</div>';
+  $('selectedId').textContent = `#${selectedFeedbackId}`;
+  try {
+    const data = await api('feedback_get', { feedbackId: selectedFeedbackId });
+    renderDetail(data);
+    document.querySelectorAll('.feedback-item').forEach(button => {
+      button.classList.toggle('active', Number(button.dataset.feedbackId) === selectedFeedbackId);
+    });
+  } catch (error) {
+    feedbackDetail.innerHTML = `<div class="empty">${escapeHTML(error.message)}</div>`;
+  }
+}
+
+async function saveFeedbackChanges() {
+  const button = $('saveFeedback');
+  button.disabled = true;
+  try {
+    await api('feedback_update', {
+      feedbackId: selectedFeedbackId,
+      status: $('detailStatus').value,
+      priority: $('detailPriority').value
+    });
+    showAppStatus('Feedback updated.');
+    await Promise.all([loadFeedback(), openFeedback(selectedFeedbackId)]);
+  } catch (error) {
+    showAppStatus(error.message, true);
+  } finally {
+    if ($('saveFeedback')) $('saveFeedback').disabled = false;
+  }
+}
+
+async function addPrivateNote(event) {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  const note = $('noteText').value.trim();
+  if (!note) return;
+  button.disabled = true;
+  try {
+    await api('feedback_add_note', { feedbackId: selectedFeedbackId, note });
+    showAppStatus('Private note added.');
+    await openFeedback(selectedFeedbackId);
+  } catch (error) {
+    showAppStatus(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (!client) return;
-
   setBusy(true);
-  statusBox.hidden = true;
+  loginStatus.hidden = true;
   signOutButton.hidden = true;
 
   try {
     const email = emailInput.value.trim().toLowerCase();
     const password = passwordInput.value;
-
     const { data: authData, error: authError } =
       await client.auth.signInWithPassword({ email, password });
-
     passwordInput.value = '';
 
     if (authError) throw authError;
@@ -65,26 +232,19 @@ form.addEventListener('submit', async event => {
       throw new Error('This account has not completed email verification.');
     }
 
-    const { data, error } = await client.functions.invoke('developer-api', {
-      body: { action: 'check' }
-    });
-
-    if (error) {
+    const check = await api('check');
+    if (check.isDeveloper !== true) {
       await client.auth.signOut();
-      throw new Error('The developer authorization service could not verify this account. Please try again.');
+      throw new Error('Access denied. This account is not authorized for Developer Control Center.');
     }
 
-    if (data?.ok !== true || data?.isDeveloper !== true) {
-      await client.auth.signOut();
-      showStatus('Access denied. This account is not authorized for Developer Control Center.');
-      return;
-    }
-
-    form.hidden = true;
-    showStatus('Developer identity verified. Authorization is working. The Feedback Manager and Developer Control Center are not available yet.');
+    loginCard.hidden = true;
+    app.hidden = false;
     signOutButton.hidden = false;
+    await loadFeedback();
   } catch (error) {
-    showStatus(error?.message || 'Sign-in failed. Please try again.');
+    await client?.auth.signOut();
+    showLoginStatus(error?.message || 'Sign-in failed. Please try again.');
   } finally {
     setBusy(false);
   }
@@ -95,10 +255,41 @@ signOutButton.addEventListener('click', async () => {
   try {
     await client.auth.signOut();
   } finally {
-    form.hidden = false;
+    app.hidden = true;
+    loginCard.hidden = false;
     signOutButton.hidden = true;
-    statusBox.hidden = true;
-    signOutButton.disabled = false;
+    loginStatus.hidden = true;
+    feedbackDetail.innerHTML = '<div class="empty">Select a submission to review its details.</div>';
     emailInput.focus();
+    signOutButton.disabled = false;
   }
+});
+
+feedbackList.addEventListener('click', event => {
+  const button = event.target.closest('[data-feedback-id]');
+  if (button) openFeedback(button.dataset.feedbackId);
+});
+
+$('refresh').addEventListener('click', async () => {
+  try {
+    await loadFeedback();
+    showAppStatus('Feedback list refreshed.');
+  } catch (error) {
+    showAppStatus(error.message, true);
+  }
+});
+
+$('statusFilter').addEventListener('change', async () => {
+  try { await loadFeedback(); } catch (error) { showAppStatus(error.message, true); }
+});
+$('categoryFilter').addEventListener('change', async () => {
+  try { await loadFeedback(); } catch (error) { showAppStatus(error.message, true); }
+});
+$('search').addEventListener('input', () => {
+  const term = $('search').value.trim().toLowerCase();
+  const filtered = currentItems.filter(item => item.message.toLowerCase().includes(term));
+  renderFeedbackItems(filtered, false);
+});
+$('loadMore').addEventListener('click', async () => {
+  try { await loadFeedback({ append: true }); } catch (error) { showAppStatus(error.message, true); }
 });
