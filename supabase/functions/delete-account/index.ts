@@ -24,7 +24,7 @@ function json(status: number, body: Record<string, unknown>) {
 
 function getJwtClaims(request: Request): Record<string, unknown> | null {
   const authorization = request.headers.get("Authorization") || "";
-  const token = authorization.replace(/^Bearer\\s+/i, "");
+  const token = authorization.replace(/^Bearer\s+/i, "");
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   try {
@@ -38,7 +38,7 @@ function getJwtClaims(request: Request): Record<string, unknown> | null {
 
 async function requireRecentPasswordSession(request: Request) {
   const authorization = request.headers.get("Authorization") || "";
-  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) throw new Error("Sign in with your cloud password before deleting the account.");
 
   const { data, error } = await admin.auth.getUser(match[1]);
@@ -129,8 +129,15 @@ async function checkDeletionStatus(body: Record<string, unknown>) {
     // Recover safely if the Auth user was deleted but the completion update
     // failed. No personal information is returned by this public status check.
     const { data: existingUser, error: userLookupError } = await admin.auth.admin.getUserById(userId);
-    if (userLookupError) throw new Error("Account deletion status is temporarily unavailable.");
-    if (!existingUser.user) {
+    const authUserMissing = !existingUser?.user && (
+      !userLookupError ||
+      userLookupError.status === 404 ||
+      userLookupError.code === "user_not_found"
+    );
+    if (userLookupError && !authUserMissing) {
+      throw new Error("Account deletion status is temporarily unavailable.");
+    }
+    if (authUserMissing) {
       const { error: finishError } = await admin
         .from("account_deletion_tombstones")
         .update({ status: "completed", completed_at: new Date().toISOString() })
