@@ -121,7 +121,7 @@ const getValidCategory = (category, type) => {
 
 /* ---------- shared application state ---------- */
 
-const initialType = savedPrefs.type === 'income' ? 'income' : 'expense';
+const initialType = ['income', 'debt'].includes(savedPrefs.type) ? savedPrefs.type : 'expense';
 
 export const state = {
   auth: load(K.auth, null),
@@ -135,6 +135,8 @@ export const state = {
   prefs: Object.assign({
     cat: 'Food',
     incomeCat: 'Job',
+    debtCat: 'Food',
+    debtDirection: 'i-owe',
     method: 'Cash',
     type: 'expense',
     theme: 'light',
@@ -156,12 +158,15 @@ export const state = {
     cat: getValidCategory(
       initialType === 'income'
         ? savedPrefs.incomeCat
-        : savedPrefs.cat,
+        : initialType === 'debt'
+          ? savedPrefs.debtCat
+          : savedPrefs.cat,
       initialType
     ),
     method: METHODS.some(([name]) => name === savedPrefs.method)
       ? savedPrefs.method
       : 'Cash',
+    direction: savedPrefs.debtDirection === 'owed-to-me' ? 'owed-to-me' : 'i-owe',
     editId: null
   },
 
