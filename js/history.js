@@ -4,6 +4,7 @@
 import {
   $,
   CAT_IC,
+  CATS,
   state,
   esc,
   today,
@@ -83,6 +84,37 @@ export function renderHist() {
     const owedToMe = activeDebts.filter(item => item.direction === 'owed-to-me').reduce((sum, item) => sum + Math.max(0, item.amount - (item.repayments || []).reduce((paid, payment) => paid + Number(payment.amount || 0), 0)), 0);
     html += `<section class="debt-summary"><div><small>I owe</small><strong>${money(owedByMe)}</strong></div><div><small>Owed to me</small><strong>${money(owedToMe)}</strong></div></section>`;
   }
+
+  const todayExpenses = state.items.filter(item =>
+    item.deletedAt == null
+    && item.type === 'expense'
+    && item.date === today()
+  );
+
+  const categoryRows = CATS.map(([category, icon]) => {
+    const matching = todayExpenses.filter(item => item.cat === category);
+    const total = matching.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+
+    return `
+      <div class="category-breakdown-item">
+        <span class="category-breakdown-icon">${icon}</span>
+        <span class="category-breakdown-name">${esc(category)}</span>
+        <span class="category-breakdown-count">${matching.length} ${matching.length === 1 ? 'transaction' : 'transactions'}</span>
+        <strong>${money(total)}</strong>
+      </div>
+    `;
+  }).join('');
+
+  html += `
+    <section class="category-breakdown">
+      <div class="category-breakdown-heading">
+        <strong>Today's expenses by category</strong>
+        <small>Transaction count and total spent today</small>
+      </div>
+      <div class="category-breakdown-list">${categoryRows}</div>
+    </section>
+    <div class="history-list-heading">Regular history</div>
+  `;
 
   if (!state.items.length) {
     $('#v-hist').innerHTML = html
