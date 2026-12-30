@@ -144,28 +144,66 @@ async function loadCloudStorage() {
   const status = $('cloudStorageStatus');
   status.hidden = true;
   try {
-    const data = await api('cloud_storage_metrics');
-    const m = data.metrics;
+    const [data, diskResult, egressResult] = await Promise.allSettled([
+      api('cloud_storage_metrics'),
+      api('cloud_disk_metrics'),
+      api('cloud_egress_metrics')
+    ]);
+    if (data.status !== 'fulfilled') throw data.reason;
+    const m = data.value.metrics;
     const databaseLimit = 500 * 1024 * 1024;
     const storageLimit = 1024 * 1024 * 1024;
+    const diskLimit = 2 * 1024 * 1024 * 1024;
+    const egressLimit = 5 * 1024 * 1024 * 1024;
     const databaseBytes = Math.max(0, Number(m.databaseSizeBytes) || 0);
     const storageBytes = Math.max(0, Number(m.storageObjectsSizeBytes) || 0);
-    const setQuota = (used, limit, valueId, barId, percentId, remainingId, progressLabel) => {
+    const setQuota = (used, limit, valueId, barId, percentId, remainingId) => {
       const percent = limit > 0 ? used / limit * 100 : 0;
       const safePercent = Math.min(100, Math.max(0, percent));
       $(valueId).textContent = formatBytes(used);
       $(barId).style.width = safePercent.toFixed(2) + '%';
+      $(barId).style.background = percent >= 95
+        ? 'linear-gradient(90deg,#ef4444,#b91c1c)'
+        : percent >= 80 ? 'linear-gradient(90deg,#f59e0b,#d97706)' : '';
       $(barId).parentElement.setAttribute('aria-valuenow', safePercent.toFixed(2));
       $(percentId).textContent = percent.toFixed(2) + '% used';
       $(remainingId).textContent = 'Remaining: ' + formatBytes(Math.max(0, limit - used));
-      if (percent >= 80) $(barId).style.background = 'linear-gradient(90deg,#f59e0b,#d97706)';
-      if (percent >= 95) $(barId).style.background = 'linear-gradient(90deg,#ef4444,#b91c1c)';
     };
     setQuota(databaseBytes, databaseLimit, 'cloudDatabaseSize', 'cloudDatabaseBar', 'cloudDatabasePercent', 'cloudDatabaseRemaining');
     setQuota(storageBytes, storageLimit, 'cloudObjectSize', 'cloudStorageBar', 'cloudStoragePercent', 'cloudStorageRemaining');
     $('cloudRecordsSize').textContent = formatBytes(m.encryptedRecordsSizeBytes);
     $('cloudObjectCount').textContent = Number(m.storageObjectsCount).toLocaleString();
-    $('cloudMeasuredAt').textContent = 'Measured ' + formatDate(data.measuredAt);
+
+    if (diskResult.status === 'fulfilled' && diskResult.value.available) {
+      const disk = diskResult.value.metrics;
+      setQuota(Number(disk.estimatedUsedBytes), diskLimit, 'cloudDiskSize', 'cloudDiskBar', 'cloudDiskPercent', 'cloudDiskRemaining');
+      $('cloudDiskBreakdown').textContent = 'Database ' + formatBytes(disk.databaseSizeBytes) + ' · WAL ' + formatBytes(disk.walSizeBytes);
+      $('cloudDiskUnavailable').hidden = true;
+      $('cloudDiskQuota').hidden = false;
+    } else {
+      $('cloudDiskQuota').hidden = true;
+      $('cloudDiskUnavailable').hidden = false;
+      $('cloudDiskUnavailable').textContent = diskResult.status === 'fulfilled'
+        ? (diskResult.value.reason || 'Database disk metrics are unavailable.')
+        : 'Database disk metrics could not be loaded.';
+    }
+
+    if (egressResult.status === 'fulfilled' && egressResult.value.available) {
+      const egress = egressResult.value;
+      setQuota(Number(egress.uncachedBytes), egressLimit, 'cloudUncachedEgress', 'cloudUncachedEgressBar', 'cloudUncachedEgressPercent', 'cloudUncachedEgressRemaining');
+      setQuota(Number(egress.cachedBytes), egressLimit, 'cloudCachedEgress', 'cloudCachedEgressBar', 'cloudCachedEgressPercent', 'cloudCachedEgressRemaining');
+      $('cloudEgressUnavailable').hidden = true;
+      $('cloudEgressQuota').hidden = false;
+      $('cloudEgressCycle').textContent = 'Billing cycle: ' + formatDate(egress.cycleStart) + ' – ' + formatDate(egress.cycleEnd);
+      $('cloudEgressMeasuredAt').textContent = 'Usage retrieved ' + formatDate(egress.measuredAt);
+    } else {
+      $('cloudEgressQuota').hidden = true;
+      $('cloudEgressUnavailable').hidden = false;
+      $('cloudEgressUnavailable').textContent = egressResult.status === 'fulfilled'
+        ? (egressResult.value.reason || 'Egress usage is unavailable.')
+        : 'Egress usage could not be loaded.';
+    }
+    $('cloudMeasuredAt').textContent = 'Measured ' + formatDate(data.value.measuredAt);
   } catch (error) {
     status.textContent = error.message;
     status.hidden = false;
