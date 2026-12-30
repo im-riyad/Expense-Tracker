@@ -138,6 +138,16 @@ export function renderHist() {
               ${item.repayments.slice().sort((a,b) => String(b.date).localeCompare(String(a.date)) || Number(b.ts || 0) - Number(a.ts || 0)).map(payment => `<div><span>${esc(payment.date)} · ${esc(payment.method)}</span><strong>${money(payment.amount)}</strong></div>`).join('')}
             </details>
           ` : ''}
+          ${item.syncConflict ? `
+            <div class="sync-conflict" style="padding:10px 12px;border:1px solid var(--line);border-radius:12px">
+              <strong>Conflicting debt edit detected</strong>
+              <small style="display:block;margin:5px 0 9px">Choose which debt record version to keep.</small>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="lnk" data-conflict-local="${esc(item.id)}">Keep this device's edit</button>
+                <button type="button" class="lnk" data-conflict-cloud="${esc(item.id)}">Use cloud version</button>
+              </div>
+            </div>
+          ` : ''}
         </div>
       `;
     } else {
