@@ -1,0 +1,2 @@
+# The function validates the Supabase access token itself using the Auth API.
+verify_jwt = false
