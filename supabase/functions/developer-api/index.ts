@@ -33,7 +33,7 @@ function json(status: number, body: Record<string, unknown>) {
 
 async function authenticate(request: Request) {
   const authorization = request.headers.get("Authorization") || "";
-  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
 
   const { data, error } = await admin.auth.getUser(match[1]);
