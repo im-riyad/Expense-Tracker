@@ -80,7 +80,17 @@
     .overview-note .detail{color:#4b5563}.overview-note .detail p{margin:0}
     @media(max-width:900px){.metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
     @media(max-width:600px){.workspace-head{align-items:flex-start;flex-direction:column}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-bottom{grid-template-columns:1fr}.metric-card strong{font-size:25px}}
+    .analytics-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0}
+    .analytics-panel{background:#fff;border:1px solid var(--line);border-radius:13px;padding:17px;min-width:0}
+    .analytics-panel h3{margin-bottom:14px}
+    .analytics-row{margin:12px 0}
+    .analytics-label{display:flex;justify-content:space-between;gap:12px;font-size:12px;margin-bottom:5px}
+    .analytics-label span{overflow-wrap:anywhere}
+    .analytics-track{height:7px;border-radius:99px;background:#eef0f3;overflow:hidden}
+    .analytics-track i{display:block;height:100%;background:#374151;border-radius:99px}
     .foot{margin:18px 0;color:#9ca3af;font-size:12px;text-align:center}
+    @media(max-width:800px){.analytics-grid{grid-template-columns:1fr 1fr}}
+    @media(max-width:520px){.analytics-grid{grid-template-columns:1fr}}
     @media(max-width:800px){.layout{grid-template-columns:1fr}.feedback-list{max-height:420px}.filters{grid-template-columns:1fr 1fr}.filters input{grid-column:1/-1}}
     @media(max-width:480px){.wrap{width:calc(100% - 24px);margin:20px auto}.topbar{padding:12px}.topbar .eyebrow{display:none}.filters{grid-template-columns:1fr}.filters input{grid-column:auto}.controls{grid-template-columns:1fr}.detail{padding:14px}}
   </style>
@@ -116,6 +126,7 @@
       <button class="nav-button" type="button" data-section="feedbackSection">Feedback Manager</button>
       <button class="nav-button" type="button" data-section="monitoringSection">Application Monitoring</button>
       <button class="nav-button" type="button" data-section="cloudStorageSection">Cloud &amp; Storage</button>
+      <button class="nav-button" type="button" data-section="userAnalyticsSection">User Analytics</button>
     </nav>
     <section id="overviewSection">
       <div class="section-intro"><div class="eyebrow">System overview</div><h2>At a glance</h2><p class="sub">Live counts from Supabase. Financial transaction contents are never displayed here.</p></div>
@@ -163,6 +174,27 @@
         <div class="detail"><p>These are live aggregate measurements, not historical growth estimates. No records are archived or deleted by this dashboard. The Cloud Archival Manager will be designed separately after monitoring is complete.</p><p id="cloudMeasuredAt" class="sub"></p></div>
       </div>
       <button class="btn" id="refreshCloudStorage" type="button">Refresh cloud metrics</button>
+    </section>
+    <section id="userAnalyticsSection" hidden>
+      <div class="section-intro"><div class="eyebrow">Product insights</div><h2>User &amp; Account Analytics</h2><p class="sub">Aggregate registration, app-session, device and feature metrics. Activity window: last 30 days.</p></div>
+      <div id="userAnalyticsStatus" class="statusline" role="status" aria-live="polite" hidden></div>
+      <div class="metric-grid">
+        <article class="metric-card"><span>Registered accounts</span><strong id="analyticsRegistered">—</strong></article>
+        <article class="metric-card"><span>Active accounts · 7 days</span><strong id="analyticsActive7d">—</strong></article>
+        <article class="metric-card"><span>Active accounts · 30 days</span><strong id="analyticsActive30d">—</strong></article>
+        <article class="metric-card"><span>App sessions · 30 days</span><strong id="analyticsSessions">—</strong></article>
+        <article class="metric-card"><span>Account deletions · 30 days</span><strong id="analyticsDeleted">—</strong></article>
+        <article class="metric-card"><span>Feature events · 30 days</span><strong id="analyticsFeatures">—</strong></article>
+      </div>
+      <div class="analytics-grid">
+        <article class="analytics-panel"><h3>Registrations by day</h3><div id="analyticsRegistrations"><div class="empty">No data loaded.</div></div></article>
+        <article class="analytics-panel"><h3>App sessions by day</h3><div id="analyticsDailySessions"><div class="empty">No data loaded.</div></div></article>
+        <article class="analytics-panel"><h3>Browser distribution</h3><div id="analyticsBrowsers"><div class="empty">No data loaded.</div></div></article>
+        <article class="analytics-panel"><h3>Device distribution</h3><div id="analyticsDevices"><div class="empty">No data loaded.</div></div></article>
+        <article class="analytics-panel"><h3>Feature usage</h3><div id="analyticsFeatureUsage"><div class="empty">No data loaded.</div></div></article>
+      </div>
+      <div class="panel overview-note"><div class="panel-head"><h2>Privacy &amp; measurement</h2><span class="pill">Aggregate only</span></div><div class="detail"><p>Only approved event types, broad browser/device categories and anonymous-to-dashboard aggregate counts are shown. No email addresses, account identifiers, transaction contents, amounts, notes or encryption material are exposed. Active accounts are based on app sessions recorded after this analytics feature is deployed; earlier activity is not backfilled.</p><p id="analyticsMeasuredAt" class="sub"></p></div></div>
+      <button class="btn" id="refreshUserAnalytics" type="button">Refresh user analytics</button>
     </section>
     <section id="feedbackSection" hidden>
       <div class="section-intro"><div class="eyebrow">Support operations</div><h2>Feedback Manager</h2><p class="sub">Review suggestions and problem reports submitted from ExpenseTracker.</p></div>
