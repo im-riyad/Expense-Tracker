@@ -385,7 +385,7 @@ $("developmentRecords").addEventListener("click",async event=>{
   }
 });
 document.querySelectorAll(".dev-tab").forEach(button=>button.addEventListener("click",()=>changeDevelopmentKind(button.dataset.kind)));
-$("refreshDevelopment").addEventListener("click",loadDevelopment);
+$("refreshDevelopment").addEventListener("click",()=>runRefresh("refreshDevelopment",loadDevelopment,"Refresh"));
 
 function activateSection(sectionId) {
   ['overviewSection', 'feedbackSection', 'monitoringSection', 'cloudStorageSection', 'userAnalyticsSection', 'developmentSection'].forEach(id => {
