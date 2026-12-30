@@ -75,6 +75,33 @@ Deno.serve(async (request: Request) => {
       return json(200, { ok: true, isDeveloper: true });
     }
 
+    if (action === "dashboard_overview") {
+      const [usersResult, feedbackResult, newFeedbackResult, bugResult, recordsResult] = await Promise.all([
+        admin.auth.admin.listUsers({ page: 1, perPage: 1 }),
+        admin.from("user_feedback").select("id", { count: "exact", head: true }),
+        admin.from("user_feedback").select("id", { count: "exact", head: true }).eq("status", "new"),
+        admin.from("user_feedback").select("id", { count: "exact", head: true }).eq("category", "bug"),
+        admin.from("encrypted_records").select("record_id", { count: "exact", head: true })
+      ]);
+
+      if (usersResult.error) throw usersResult.error;
+      if (feedbackResult.error) throw feedbackResult.error;
+      if (newFeedbackResult.error) throw newFeedbackResult.error;
+      if (bugResult.error) throw bugResult.error;
+      if (recordsResult.error) throw recordsResult.error;
+
+      return json(200, {
+        ok: true,
+        metrics: {
+          registeredUsers: usersResult.data?.total ?? null,
+          totalFeedback: feedbackResult.count ?? 0,
+          newFeedback: newFeedbackResult.count ?? 0,
+          bugReports: bugResult.count ?? 0,
+          encryptedRecords: recordsResult.count ?? 0
+        }
+      });
+    }
+
     if (action === "feedback_list") {
       const requestedLimit = Number(body.limit);
       const requestedOffset = Number(body.offset);
