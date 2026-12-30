@@ -183,7 +183,7 @@ function validateTransaction(data) {
     );
   }
 
-  if (!['income', 'expense'].includes(data.type)) {
+  if (!['income', 'expense', 'debt'].includes(data.type)) {
     throw new Error(
       'Invalid transaction type.'
     );
@@ -204,10 +204,21 @@ function validateTransaction(data) {
     );
   }
 
-  return {
-    ...data,
-    amount
-  };
+  if (data.type === 'debt') {
+    if (!['i-owe', 'owed-to-me'].includes(data.direction)) throw new Error('Invalid debt direction.');
+    if (typeof data.person !== 'string' || !data.person.trim() || data.person.length > 80) throw new Error('A valid person name is required for a debt.');
+    const repayments = Array.isArray(data.repayments) ? data.repayments : [];
+    let repaidTotal = 0;
+    for (const payment of repayments) {
+      const paid = Number(payment?.amount);
+      if (!Number.isFinite(paid) || paid <= 0 || typeof payment.date !== 'string' || !payment.date || typeof payment.method !== 'string' || !payment.method) throw new Error('A debt repayment record is invalid.');
+      repaidTotal += paid;
+    }
+    if (repaidTotal > amount + 0.000001) throw new Error('Total repayments cannot exceed the original debt amount.');
+    return { ...data, amount, person: data.person.trim(), repayments };
+  }
+
+  return { ...data, amount };
 }
 
 /* ---------- migration snapshot protection ---------- */
