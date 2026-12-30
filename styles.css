@@ -1281,3 +1281,6 @@ details summary::-webkit-details-marker {
   padding-top: 7px;
 }
 .repayment-history > div span { color: var(--muted); }
+
+#person { flex: 1; width: 100%; }
+.debt-entry .sync-conflict { margin: 0 12px 10px; }
