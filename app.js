@@ -16,6 +16,7 @@ import {
 import { initializeTransactionStore } from './js/storage/transaction-store.js';
 
 import { bioSupported } from './js/crypto.js';
+import { initializeMonitoring, recordMonitoringEvent } from './js/monitoring.js';
 
 /* ---------- UI ---------- */
 
@@ -90,6 +91,7 @@ function setupPWA() {
           'Service worker registration failed:',
           error
         );
+        void recordMonitoringEvent('service_worker_failure', error);
       });
   }
 }
@@ -216,6 +218,7 @@ async function boot() {
      */
 
     await initializeAccount();
+    initializeMonitoring();
 
     console.info(
       'ExpenseTracker authentication initialization completed.'
