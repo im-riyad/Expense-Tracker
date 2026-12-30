@@ -15,6 +15,7 @@ import {
 } from './core.js';
 
 import { toast, ask, CANCEL } from './ui.js';
+import { recordProductAnalytics } from './monitoring.js';
 
 /* ---------- connected transaction functions ---------- */
 
@@ -343,6 +344,7 @@ export function setupHistory() {
         to
       };
       state.histLimit = 150;
+      void recordProductAnalytics('feature_used', 'history_filter');
       renderHist();
       return;
     }
