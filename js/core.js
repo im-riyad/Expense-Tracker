@@ -10,6 +10,8 @@ export const CATS = [
   ['Bills', '🧾'],
   ['Personal', '👤'],
   ['Smoke', '🚬'],
+  ['Special Someone', '💗'],
+  ['Dates', '🌹'],
   ['Other', '✨']
 ];
 
