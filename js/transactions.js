@@ -9,6 +9,7 @@ import {
   esc,
   today,
   money,
+  uid,
   savePrefs
 } from './core.js';
 
@@ -46,6 +47,7 @@ export function configureTransactionViews({
 
 let savingTransaction = false;
 let deletingTransaction = false;
+let repaymentDebtId = null;
 
 export async function resolveSyncConflict(transactionId, resolution) {
   const { resolveTransactionConflict } = await import('./storage/transaction-store.js');
@@ -126,7 +128,7 @@ function sums() {
       if (item.date.startsWith(currentMonth)) {
         monthExpense += item.amount;
       }
-    } else if (item.date.startsWith(currentMonth)) {
+    } else if (item.type === 'income' && item.date.startsWith(currentMonth)) {
       monthIncome += item.amount;
     }
   }
@@ -205,7 +207,9 @@ function getDefaultCategory(type) {
 
   const savedCategory = type === 'income'
     ? state.prefs.incomeCat
-    : state.prefs.cat;
+    : type === 'debt'
+      ? state.prefs.debtCat
+      : state.prefs.cat;
 
   const valid = categories.some(
     ([name]) => name === savedCategory
@@ -233,7 +237,9 @@ function renderCategories() {
 
   heading.textContent = state.form.type === 'income'
     ? 'Select income type'
-    : 'Select expense type';
+    : state.form.type === 'debt'
+      ? 'Select debt category'
+      : 'Select expense type';
 
   $('#cats').innerHTML = categories.map(([name, icon]) => {
     const selected = name === state.form.cat;
@@ -326,17 +332,46 @@ export function renderForm() {
   renderMethods();
 
   const editing = !!state.form.editId;
+  const isDebt = state.form.type === 'debt';
+  const isRepayment = !!repaymentDebtId;
+
+  $('#typeSeg').hidden = isRepayment;
+  $('#debtDirection').hidden = !isDebt || isRepayment;
+  $('#personRow').hidden = !isDebt || isRepayment;
+  $('#categorySection').hidden = isRepayment;
+  $('#note').hidden = isRepayment;
+  $('#repaymentInfo').hidden = !isRepayment;
+  $('#note').placeholder = isDebt ? 'Reason / details (optional)' : 'Note (optional)';
+
+  document.querySelectorAll('#debtDirection button').forEach(button => {
+    const selected = button.dataset.debtDirection === state.form.direction;
+    button.classList.toggle('on', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+
+  if (isRepayment) {
+    const debt = state.items.find(item => item.id === repaymentDebtId);
+    const repaid = (debt?.repayments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const remaining = Math.max(0, Number(debt?.amount || 0) - repaid);
+    $('#repaymentInfo').innerHTML = debt
+      ? `<strong>${esc(debt.direction === 'i-owe' ? 'Repaying debt to' : 'Receiving repayment from')} ${esc(debt.person)}</strong><small>Outstanding: ${money(remaining)}</small>`
+      : 'Debt record unavailable';
+  }
 
   $('#editBar').hidden = !editing;
   $('#delBtn').hidden = !editing;
 
   $('#saveBtn').textContent = savingTransaction
     ? 'Saving...'
-    : editing
-      ? 'Update'
-      : state.form.type === 'income'
-        ? 'Save Income'
-        : 'Save Expense';
+    : isRepayment
+      ? 'Record Repayment'
+      : editing
+        ? 'Update'
+        : state.form.type === 'income'
+          ? 'Save Income'
+          : state.form.type === 'debt'
+            ? 'Save Debt'
+            : 'Save Expense';
 
   $('#saveBtn').disabled = savingTransaction;
 
@@ -349,9 +384,13 @@ export function resetForm() {
   state.form.amt = '';
   state.form.editId = null;
 
-  state.form.type = state.prefs.type === 'income'
-    ? 'income'
+  repaymentDebtId = null;
+  state.form.type = ['income', 'debt'].includes(state.prefs.type)
+    ? state.prefs.type
     : 'expense';
+  state.form.direction = state.prefs.debtDirection === 'owed-to-me'
+    ? 'owed-to-me'
+    : 'i-owe';
 
   state.form.cat = getDefaultCategory(state.form.type);
 
@@ -362,6 +401,7 @@ export function resetForm() {
     : 'Cash';
 
   $('#note').value = '';
+  $('#person').value = '';
   $('#date').value = today();
 }
 
@@ -403,30 +443,22 @@ function key(input) {
 
 export async function saveTx() {
   if (savingTransaction) return;
+  const amount = Math.round(parseFloat(state.form.amt) * 100) / 100;
+  if (!(amount > 0)) { wiggle($('#amt')); return; }
 
-  const amount = Math.round(
-    parseFloat(state.form.amt) * 100
-  ) / 100;
+  const date = $('#date').value || today();
+  const transactionId = state.form.editId;
+  const wasEdit = !!transactionId;
+  const repaymentId = repaymentDebtId;
+  const debtPerson = $('#person').value.trim().slice(0, 80);
 
-  if (!(amount > 0)) {
-    wiggle($('#amt'));
+  if (state.form.type === 'debt' && !repaymentId && !debtPerson) {
+    wiggle($('#person'));
+    toast('Enter the person’s name.');
     return;
   }
 
-  const record = {
-    amount,
-    type: state.form.type,
-    cat: state.form.cat,
-    method: state.form.method,
-    note: $('#note').value.trim().slice(0, 60),
-    date: $('#date').value || today()
-  };
-
-  const transactionId = state.form.editId;
-  const wasEdit = !!transactionId;
-
   savingTransaction = true;
-
   const saveButton = $('#saveBtn');
   saveButton.disabled = true;
   saveButton.textContent = 'Saving...';
@@ -434,71 +466,70 @@ export async function saveTx() {
   try {
     const userId = await getLocalUserId();
 
-    if (wasEdit) {
-      await updateTransaction(
-        userId,
-        state.auth?.cloudUserId,
-        transactionId,
-        record
-      );
+    if (repaymentId) {
+      const debt = state.items.find(item => item.id === repaymentId && item.type === 'debt');
+      if (!debt) throw new Error('Debt record not found.');
+      const alreadyRepaid = (debt.repayments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+      const remaining = Math.max(0, debt.amount - alreadyRepaid);
+      if (amount > remaining + 0.000001) throw new Error('Repayment cannot exceed the outstanding balance.');
 
-      /*
-       * Reload the cache after a successful update.
-       * The database remains the source of truth.
-       */
-
-      const storage = await initializeTransactionStore(state.auth?.cloudUserId);
-
-      state.items = storage.transactions;
+      const repayments = [...(debt.repayments || []), {
+        id: uid(), amount, date, method: state.form.method, ts: Date.now()
+      }];
+      await updateTransaction(userId, state.auth?.cloudUserId, repaymentId, {
+        amount: debt.amount, type: 'debt', direction: debt.direction,
+        person: debt.person, cat: debt.cat, method: debt.method,
+        note: debt.note || '', date: debt.date, repayments
+      });
     } else {
-      const created = await createTransaction(
-        userId,
-        state.auth?.cloudUserId,
-        record
-      );
+      const record = {
+        amount, type: state.form.type, cat: state.form.cat,
+        method: state.form.method, note: $('#note').value.trim().slice(0, 60), date
+      };
+      if (record.type === 'debt') {
+        record.direction = state.form.direction === 'owed-to-me' ? 'owed-to-me' : 'i-owe';
+        record.person = debtPerson;
+        record.repayments = wasEdit
+          ? (state.items.find(item => item.id === transactionId)?.repayments || [])
+          : [];
+      }
 
-      state.items.push(created);
+      if (wasEdit) {
+        await updateTransaction(userId, state.auth?.cloudUserId, transactionId, record);
+      } else {
+        const created = await createTransaction(userId, state.auth?.cloudUserId, record);
+        state.items.push(created);
+      }
     }
 
-    /* Remember the last selection for each transaction type. */
+    const storage = await initializeTransactionStore(state.auth?.cloudUserId);
+    state.items = storage.transactions;
 
-    if (record.type === 'income') {
-      state.prefs.incomeCat = record.cat;
-    } else {
-      state.prefs.cat = record.cat;
+    if (!repaymentId) {
+      if (state.form.type === 'income') state.prefs.incomeCat = state.form.cat;
+      else if (state.form.type === 'debt') {
+        state.prefs.debtCat = state.form.cat;
+        state.prefs.debtDirection = state.form.direction;
+      } else state.prefs.cat = state.form.cat;
+      state.prefs.method = state.form.method;
+      state.prefs.type = state.form.type;
+      savePrefs();
     }
-
-    state.prefs.method = record.method;
-    state.prefs.type = record.type;
-
-    savePrefs();
 
     syncAfterLocalChange();
-
-    toast(
-      `${wasEdit ? 'Updated' : 'Saved'} ${money(amount)} · ${record.cat}`
-    );
+    toast(repaymentId
+      ? `Repayment recorded · ${money(amount)}`
+      : `${wasEdit ? 'Updated' : 'Saved'} ${money(amount)} · ${state.form.type === 'debt' ? 'Debt' : state.form.cat}`);
 
     resetForm();
-
-    if (wasEdit) {
-      showTab('hist');
-    } else {
-      renderForm();
-    }
-
+    if (wasEdit || repaymentId) showTab('hist');
+    else renderForm();
   } catch (error) {
     console.error('Transaction save failed:', error);
-
-    toast(
-      'Could not save transaction. Please try again.'
-    );
-
+    toast(error.message || 'Could not save transaction. Please try again.');
   } finally {
     savingTransaction = false;
-
     saveButton.disabled = false;
-
     renderForm();
   }
 }
@@ -512,9 +543,12 @@ export function startEdit(id) {
 
   if (!item) return;
 
+  repaymentDebtId = null;
   state.form.editId = id;
   state.form.amt = String(item.amount);
   state.form.type = item.type;
+  state.form.direction = item.direction || 'i-owe';
+  $('#person').value = item.person || '';
 
   const validCategory = getCategoriesForType(item.type).some(
     ([name]) => name === item.cat
@@ -535,6 +569,21 @@ export function startEdit(id) {
   $('#note').value = item.note || '';
   $('#date').value = item.date;
 
+  showTab('add');
+}
+
+export function startRepayment(id) {
+  const debt = state.items.find(item => item.id === id && item.type === 'debt' && item.deletedAt == null);
+  if (!debt) return;
+  const repaid = (debt.repayments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+  if (debt.amount - repaid <= 0.000001) { toast('This debt is already settled.'); return; }
+  repaymentDebtId = id;
+  state.form.editId = null;
+  state.form.amt = '';
+  state.form.type = 'debt';
+  state.form.method = debt.method || 'Cash';
+  $('#date').value = today();
+  $('#note').value = '';
   showTab('add');
 }
 
@@ -637,18 +686,27 @@ export function setupTransactions() {
     }
   });
 
-  /* Expense / income selection */
+  /* Expense / income / debt selection */
 
   $('#typeSeg').addEventListener('click', event => {
     const value = event.target.closest('[data-v]')?.dataset.v;
 
-    if (!['expense', 'income'].includes(value)) return;
+    if (!['expense', 'income', 'debt'].includes(value)) return;
 
     if (state.form.type === value) return;
 
     state.form.type = value;
     state.form.cat = getDefaultCategory(value);
 
+    renderForm();
+  });
+
+  $('#debtDirection').addEventListener('click', event => {
+    const value = event.target.closest('[data-debt-direction]')?.dataset.debtDirection;
+    if (!['i-owe', 'owed-to-me'].includes(value)) return;
+    state.form.direction = value;
+    state.prefs.debtDirection = value;
+    savePrefs();
     renderForm();
   });
 
@@ -667,11 +725,9 @@ export function setupTransactions() {
 
     state.form.cat = value;
 
-    if (state.form.type === 'income') {
-      state.prefs.incomeCat = value;
-    } else {
-      state.prefs.cat = value;
-    }
+    if (state.form.type === 'income') state.prefs.incomeCat = value;
+    else if (state.form.type === 'debt') state.prefs.debtCat = value;
+    else state.prefs.cat = value;
 
     savePrefs();
 
