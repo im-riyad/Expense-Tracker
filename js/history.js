@@ -129,8 +129,59 @@ function transactionTime(item) {
 
 /* ---------- history rendering ---------- */
 
+function historyReportHTML(items) {
+  const report = items.reduce((totals, item) => {
+    if (item.type === 'expense') {
+      totals.expenses += Number(item.amount || 0);
+      totals.expenseCount += 1;
+    } else if (item.type === 'income') {
+      totals.income += Number(item.amount || 0);
+      totals.incomeCount += 1;
+    } else if (item.type === 'debt') {
+      const repaid = (item.repayments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+      const outstanding = Math.max(0, Number(item.amount || 0) - repaid);
+      if (item.direction === 'i-owe') totals.iOwe += outstanding;
+      else if (item.direction === 'owed-to-me') totals.owedToMe += outstanding;
+      totals.debtCount += 1;
+    }
+    return totals;
+  }, { expenses: 0, income: 0, expenseCount: 0, incomeCount: 0, debtCount: 0, iOwe: 0, owedToMe: 0 });
+
+  const net = report.income - report.expenses;
+  const netClass = net > 0 ? 'g' : net < 0 ? 'r' : '';
+  const cards = [
+    ['Transactions', String(items.length), ''],
+    ['Expenses', money(report.expenses), 'r'],
+    ['Income', money(report.income), 'g'],
+    ['Net balance', money(net), netClass],
+    ['I owe', money(report.iOwe), 'r'],
+    ['Owed to me', money(report.owedToMe), 'g']
+  ];
+
+  return `
+    <section class="history-report" aria-label="Filtered history summary">
+      <div class="history-report-heading">
+        <strong>Filtered overview</strong>
+        <small>Updates when you apply history filters. Debt stays separate from income and expenses.</small>
+      </div>
+      <div class="history-report-grid">
+        ${cards.map(([label, value, tone]) => `
+          <div class="history-report-card">
+            <small>${label}</small>
+            <strong class="${tone}">${value}</strong>
+          </div>
+        `).join('')}
+      </div>
+      <small class="history-report-footnote">${report.expenseCount} expense · ${report.incomeCount} income · ${report.debtCount} debt records</small>
+    </section>
+  `;
+}
+
 export function renderHist() {
   let html = getSummaryHTML(true);
+  const list = [...state.items].filter(item => item.deletedAt == null && matchesHistoryFilters(item)).sort((a, b) => {
+    return b.date.localeCompare(a.date) || b.ts - a.ts;
+  });
 
   const activeDebts = state.items.filter(item => item.type === 'debt' && item.deletedAt == null);
   if (activeDebts.length) {
@@ -168,6 +219,7 @@ export function renderHist() {
       <div class="category-breakdown-list">${categoryRows}</div>
     </section>
     ${historyFilterHTML()}
+    ${historyReportHTML(list)}
     <div class="history-list-heading">Regular history</div>
   `;
 
@@ -177,10 +229,6 @@ export function renderHist() {
 
     return;
   }
-
-  const list = [...state.items].filter(item => item.deletedAt == null && matchesHistoryFilters(item)).sort((a, b) => {
-    return b.date.localeCompare(a.date) || b.ts - a.ts;
-  });
 
   const deletedConflicts = state.items.filter(item => item.deletedAt != null && item.syncConflict);
 
