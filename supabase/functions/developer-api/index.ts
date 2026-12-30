@@ -82,12 +82,23 @@ Deno.serve(async (request: Request) => {
         } catch (error) {
           const details: Record<string, unknown> = {};
           if (error && typeof error === "object") {
-            for (const key of ["name", "message", "code", "details", "hint", "status"]) {
-              const value = (error as Record<string, unknown>)[key];
+            const source = error as Record<string, unknown>;
+            for (const key of ["name", "code", "status"]) {
+              const value = source[key];
               if (value !== undefined && value !== null && value !== "") details[key] = value;
             }
+            for (const key of ["message", "details", "hint"]) {
+              const value = source[key];
+              if (value !== undefined && value !== null && value !== "") {
+                details[key] = typeof value === "string" ? value : JSON.stringify(value);
+              }
+            }
+            if (Object.keys(details).length === 0) {
+              details.message = JSON.stringify(error, Object.getOwnPropertyNames(error));
+            }
+          } else {
+            details.message = String(error);
           }
-          if (Object.keys(details).length === 0) details.message = String(error);
           console.error("Dashboard metric failed:", name, details);
           return { name, value: null, error: details };
         }
