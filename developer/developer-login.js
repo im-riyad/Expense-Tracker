@@ -563,7 +563,7 @@ form.addEventListener('submit', async event => {
     const check = await api('check');
     if (check.isDeveloper !== true) {
       await client.auth.signOut();
-      throw new Error('Access denied. This account is not authorized for Developer Control Center.');
+      throw new Error('Access denied. This account is not authorized for Developer Admin Panel.');
     }
 
     loginCard.hidden = true;
