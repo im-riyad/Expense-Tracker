@@ -38,6 +38,7 @@ import {
 } from './cloud-auth.js';
 import { deleteAccountFlow } from './account-deletion.js';
 import { clearActiveDataKey } from './key-manager.js';
+import { getSupabaseClient } from './supabase.js';
 
 /* ---------- connected backup functions ---------- */
 
@@ -380,6 +381,27 @@ export function renderSet() {
       }
     </div>
 
+    <!-- Feedback -->
+    <div class="gt">Feedback</div>
+    <div class="group feedback-group">
+      <div class="feedback-intro">
+        <strong>Help improve ExpenseTracker</strong>
+        <small>Report a problem or share an idea. Please do not include passwords, PINs, or sensitive financial details.</small>
+      </div>
+      <label for="feedbackCategory">Feedback type</label>
+      <select id="feedbackCategory">
+        <option value="suggestion">Suggestion</option>
+        <option value="bug">Report a problem</option>
+      </select>
+      <label for="feedbackMessage">Message</label>
+      <textarea id="feedbackMessage" maxlength="2000" rows="5" placeholder="Describe your suggestion or the problem you experienced…"></textarea>
+      <div class="feedback-submit-row">
+        <small id="feedbackCount">0 / 2000</small>
+        <button class="primary" id="submitFeedback" type="button">Send feedback</button>
+      </div>
+      <small id="feedbackStatus" class="feedback-status" aria-live="polite"></small>
+    </div>
+
     <!-- Danger zone -->
     <div class="gt">Danger zone</div>
 
@@ -468,6 +490,13 @@ export function setupSettings() {
   initialized = true;
 
   /* ---------- preference changes ---------- */
+
+  $('#v-set').addEventListener('input', event => {
+    if (event.target.id === 'feedbackMessage') {
+      const count = $('#feedbackCount');
+      if (count) count.textContent = `${event.target.value.length} / 2000`;
+    }
+  });
 
   $('#v-set').addEventListener('change', async event => {
 
@@ -566,6 +595,40 @@ export function setupSettings() {
     const target = event.target.closest('button');
 
     if (!target) return;
+
+    if (target.id === 'submitFeedback') {
+      const category = $('#feedbackCategory')?.value;
+      const message = $('#feedbackMessage')?.value.trim() || '';
+      const status = $('#feedbackStatus');
+      if (!message) {
+        toast('Write a message before sending feedback');
+        $('#feedbackMessage')?.focus();
+        return;
+      }
+      const userId = state.auth?.cloudUserId;
+      if (!userId || !state.unlocked) {
+        toast('Your signed-in account could not be verified');
+        return;
+      }
+      target.disabled = true;
+      if (status) status.textContent = 'Sending…';
+      try {
+        const client = getSupabaseClient();
+        const { error } = await client.from('user_feedback').insert({ user_id: userId, category, message });
+        if (error) throw error;
+        $('#feedbackMessage').value = '';
+        $('#feedbackCount').textContent = '0 / 2000';
+        if (status) status.textContent = 'Thank you. Your feedback was sent.';
+        toast('Feedback sent');
+      } catch (error) {
+        console.error('Feedback submission failed:', error);
+        if (status) status.textContent = 'Could not send feedback. Please try again later.';
+        toast('Could not send feedback. Your message has not been submitted.');
+      } finally {
+        target.disabled = false;
+      }
+      return;
+    }
 
     switch (target.id) {
 
