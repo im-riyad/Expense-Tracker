@@ -217,7 +217,9 @@ Deno.serve(async (request: Request) => {
         let errorDetail = "";
         try {
           const parsed = JSON.parse(errorBody);
-          errorDetail = String(parsed.message || parsed.error || parsed.msg || "");
+          errorDetail = typeof parsed === "string"
+            ? parsed
+            : JSON.stringify(parsed);
         } catch {
           errorDetail = errorBody.slice(0, 240);
         }
