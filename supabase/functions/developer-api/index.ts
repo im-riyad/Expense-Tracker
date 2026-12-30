@@ -133,8 +133,22 @@ Deno.serve(async (request: Request) => {
           return count ?? 0;
         }),
         metric("encryptedRecords", async () => {
-          const { count, error } = await admin.from("encrypted_records").select("record_id", { count: "exact", head: true });
-          if (error) throw error;
+          const { count, error } = await admin
+            .from("encrypted_records")
+            .select("record_id", { count: "exact" })
+            .limit(1);
+          if (error) {
+            console.error("Encrypted record count query response:", JSON.stringify({
+              name: error.name,
+              code: error.code,
+              message: error.message,
+              details: error.details,
+              hint: error.hint,
+              status: error.status,
+              statusText: error.statusText
+            }));
+            throw error;
+          }
           return count ?? 0;
         })
       ]);
