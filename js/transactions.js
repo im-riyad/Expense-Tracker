@@ -29,6 +29,7 @@ import {
 } from './storage/transaction-store.js';
 
 import { syncTransactions } from './storage/cloud-sync.js';
+import { recordProductAnalytics } from './monitoring.js';
 
 /* ---------- connected views ---------- */
 
@@ -529,6 +530,12 @@ export async function saveTx() {
       savePrefs();
     }
 
+    if (!wasEdit && !repaymentId) {
+      const feature = state.form.type === 'income' ? 'add_income'
+        : state.form.type === 'debt' ? 'add_debt' : 'add_expense';
+      void recordProductAnalytics('feature_used', feature);
+    }
+
     syncAfterLocalChange();
     toast(repaymentId
       ? `Repayment recorded · ${money(amount)}`
@@ -686,6 +693,8 @@ export function setupTransactions() {
 
     if (button) {
       showTab(button.dataset.tab);
+      if (button.dataset.tab === 'hist') void recordProductAnalytics('feature_used', 'view_history');
+      if (button.dataset.tab === 'set') void recordProductAnalytics('feature_used', 'settings_open');
     }
   });
 
