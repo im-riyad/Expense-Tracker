@@ -163,6 +163,38 @@ Deno.serve(async (request: Request) => {
       return json(200, { ok: true, metrics, warnings });
     }
 
+    if (action === "monitoring_data") {
+      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const [last24h, last7d, runtime, rejection, sync, serviceWorker, recent] = await Promise.all([
+        admin.from("app_monitoring_events").select("id", { count: "exact", head: true }).gte("created_at", since24h),
+        admin.from("app_monitoring_events").select("id", { count: "exact", head: true }).gte("created_at", since7d),
+        admin.from("app_monitoring_events").select("id", { count: "exact", head: true }).eq("event_type", "runtime_error"),
+        admin.from("app_monitoring_events").select("id", { count: "exact", head: true }).eq("event_type", "unhandled_rejection"),
+        admin.from("app_monitoring_events").select("id", { count: "exact", head: true }).eq("event_type", "sync_failure"),
+        admin.from("app_monitoring_events").select("id", { count: "exact", head: true }).eq("event_type", "service_worker_failure"),
+        admin.from("app_monitoring_events")
+          .select("event_type, app_version, browser_family, device_type, error_name, created_at")
+          .order("created_at", { ascending: false })
+          .limit(100)
+      ]);
+      for (const result of [last24h, last7d, runtime, rejection, sync, serviceWorker, recent]) {
+        if (result.error) throw result.error;
+      }
+      return json(200, {
+        ok: true,
+        metrics: {
+          last24h: last24h.count ?? 0,
+          last7d: last7d.count ?? 0,
+          runtimeErrors: runtime.count ?? 0,
+          unhandledRejections: rejection.count ?? 0,
+          syncFailures: sync.count ?? 0,
+          serviceWorkerFailures: serviceWorker.count ?? 0
+        },
+        events: recent.data ?? []
+      });
+    }
+
     if (action === "feedback_list") {
       const requestedLimit = Number(body.limit);
       const requestedOffset = Number(body.offset);
