@@ -115,6 +115,7 @@
       <button class="nav-button active" type="button" data-section="overviewSection">Overview</button>
       <button class="nav-button" type="button" data-section="feedbackSection">Feedback Manager</button>
       <button class="nav-button" type="button" data-section="monitoringSection">Application Monitoring</button>
+      <button class="nav-button" type="button" data-section="cloudStorageSection">Cloud &amp; Storage</button>
     </nav>
     <section id="overviewSection">
       <div class="section-intro"><div class="eyebrow">System overview</div><h2>At a glance</h2><p class="sub">Live counts from Supabase. Financial transaction contents are never displayed here.</p></div>
@@ -147,6 +148,21 @@
         <div class="feedback-list" id="monitoringEvents"><div class="empty">No monitoring events loaded.</div></div>
       </div>
       <p class="sub" style="margin-top:12px">Service-worker failures are included in the recent event list. Event records include app version, broad browser/device category, event type and a sanitized error class only.</p>
+    </section>
+    <section id="cloudStorageSection" hidden>
+      <div class="section-intro"><div class="eyebrow">Infrastructure</div><h2>Cloud &amp; Storage Monitoring</h2><p class="sub">Aggregate Supabase usage only. No transaction contents, object names or storage paths are exposed.</p></div>
+      <div id="cloudStorageStatus" class="statusline" role="status" aria-live="polite" hidden></div>
+      <div class="metric-grid">
+        <article class="metric-card"><span>Total database size</span><strong id="cloudDatabaseSize">—</strong><small>Includes database tables and indexes</small></article>
+        <article class="metric-card"><span>Encrypted records table</span><strong id="cloudRecordsSize">—</strong><small>Table and index footprint</small></article>
+        <article class="metric-card"><span>Storage objects</span><strong id="cloudObjectCount">—</strong><small>Across Supabase Storage</small></article>
+        <article class="metric-card"><span>Storage used</span><strong id="cloudObjectSize">—</strong><small>Based on object metadata</small></article>
+      </div>
+      <div class="panel overview-note">
+        <div class="panel-head"><h2>Storage policy</h2><span class="pill">Monitoring only</span></div>
+        <div class="detail"><p>These are live aggregate measurements, not historical growth estimates. No records are archived or deleted by this dashboard. The Cloud Archival Manager will be designed separately after monitoring is complete.</p><p id="cloudMeasuredAt" class="sub"></p></div>
+      </div>
+      <button class="btn" id="refreshCloudStorage" type="button">Refresh cloud metrics</button>
     </section>
     <section id="feedbackSection" hidden>
       <div class="section-intro"><div class="eyebrow">Support operations</div><h2>Feedback Manager</h2><p class="sub">Review suggestions and problem reports submitted from ExpenseTracker.</p></div>
