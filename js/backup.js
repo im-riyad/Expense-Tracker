@@ -114,7 +114,7 @@ export async function exportJSON() {
 
     const backup = {
       app: 'ExpenseTracker',
-      formatVersion: 3,
+      formatVersion: 4,
       dataProtection: 'plaintext-portable-backup',
       exportedAt: new Date().toISOString(),
 
@@ -136,6 +136,9 @@ export async function exportJSON() {
         method: item.method,
         note: item.note,
         date: item.date,
+        direction: item.direction,
+        person: item.person,
+        repayments: item.repayments,
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
         deletedAt: item.deletedAt,
@@ -187,6 +190,9 @@ export async function exportCSV() {
         'category',
         'method',
         'note',
+        'direction',
+        'person',
+        'repayments',
         'created'
       ],
 
@@ -198,6 +204,9 @@ export async function exportCSV() {
         item.cat,
         item.method,
         item.note,
+        item.direction || '',
+        item.person || '',
+        JSON.stringify(item.repayments || []),
         item.ts
       ])
     ];
@@ -312,7 +321,9 @@ function transactionKey(item) {
     Number(item.amount),
     item.cat,
     item.method,
-    item.note
+    item.note,
+    item.direction || '',
+    item.person || ''
   ]);
 }
 
@@ -373,7 +384,7 @@ function normalize(items, userId) {
       throw new Error('Backup contains an invalid date');
     }
 
-    if (!['income', 'expense'].includes(item.type)) {
+    if (!['income', 'expense', 'debt'].includes(item.type)) {
       throw new Error('Backup contains an invalid transaction type');
     }
 
@@ -392,13 +403,30 @@ function normalize(items, userId) {
       : 'Cash';
 
     const note = String(item.note || '').slice(0, 60);
+    const direction = type === 'debt' ? String(item.direction || '') : undefined;
+    const person = type === 'debt' ? String(item.person || '').trim().slice(0, 80) : undefined;
+    let repayments = [];
+    if (type === 'debt') {
+      if (!['i-owe', 'owed-to-me'].includes(direction) || !person) throw new Error('Backup contains an invalid debt record.');
+      try { repayments = typeof item.repayments === 'string' ? JSON.parse(item.repayments || '[]') : (item.repayments || []); } catch { throw new Error('Backup contains invalid debt repayment history.'); }
+      if (!Array.isArray(repayments)) throw new Error('Backup contains invalid debt repayment history.');
+      let repaidTotal = 0;
+      for (const payment of repayments) {
+        const paid = Number(payment?.amount);
+        if (!Number.isFinite(paid) || paid <= 0 || !validDate(String(payment.date || '')) || !methods.includes(payment.method)) throw new Error('Backup contains an invalid debt repayment.');
+        repaidTotal += paid;
+      }
+      if (repaidTotal > amount + 0.000001) throw new Error('Backup repayments exceed the original debt amount.');
+    }
     const id = String(item.id || stableId({
       date,
       type,
       amount,
       cat,
       method,
-      note
+      note,
+      direction,
+      person
     }));
 
     if (
@@ -445,6 +473,7 @@ function normalize(items, userId) {
       method,
       note,
       date,
+      ...(type === 'debt' ? { direction, person, repayments } : {}),
       createdAt,
       updatedAt,
       deletedAt,
