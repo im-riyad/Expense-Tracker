@@ -435,6 +435,84 @@ Deno.serve(async (request: Request) => {
       return json(200, { ok: true, note });
     }
 
+
+    if (["development_list", "development_save", "development_delete"].includes(action)) {
+      const configs = {
+        roadmap: { table: "developer_roadmap_items", fields: ["title","description","status","priority","category","target_version","sort_order"], required: ["title"], enums: { status: ["planned","in_progress","blocked","completed","cancelled"], priority: ["low","normal","high","urgent"], category: ["feature","improvement","maintenance","security","infrastructure","documentation"] }, max: { title:180, description:8000, target_version:40 }, order: [["sort_order",true],["created_at",false]] },
+        issue: { table: "developer_issues", fields: ["title","description","status","severity","source_feedback_id"], required: ["title"], enums: { status: ["open","investigating","fixed","wont_fix"], severity: ["low","normal","high","critical"] }, max: { title:180, description:8000 }, order: [["created_at",false]] },
+        release: { table: "developer_releases", fields: ["version","title","summary","status"], required: ["version","title"], enums: { status: ["draft","published"] }, max: { version:40, title:180, summary:12000 }, order: [["released_at",false],["created_at",false]] },
+        note: { table: "developer_notes", fields: ["title","body","note_type","pinned"], required: ["title","body"], enums: { note_type: ["general","technical","decision","todo"] }, max: { title:180, body:12000 }, order: [["pinned",false],["updated_at",false]] }
+      } as const;
+      const kind = body.kind as keyof typeof configs;
+      if (!Object.prototype.hasOwnProperty.call(configs, kind)) return json(400, { ok:false, error:"Invalid development record type." });
+      const config = configs[kind];
+
+      if (action === "development_list") {
+        let query = admin.from(config.table).select("*");
+        for (const [column, ascending] of config.order) query = query.order(column, { ascending, nullsFirst:false });
+        const { data, error } = await query.limit(500);
+        if (error) throw error;
+        return json(200, { ok:true, items:data || [] });
+      }
+
+      if (action === "development_delete") {
+        if (!validId(body.id)) return json(400, { ok:false, error:"A valid record ID is required." });
+        const { data, error } = await admin.from(config.table).delete().eq("id", body.id).select("id").maybeSingle();
+        if (error) throw error;
+        if (!data) return json(404, { ok:false, error:"Record not found." });
+        return json(200, { ok:true });
+      }
+
+      if (!body.item || typeof body.item !== "object" || Array.isArray(body.item)) return json(400, { ok:false, error:"A record payload is required." });
+      const input = body.item as Record<string, unknown>;
+      const values: Record<string, unknown> = {};
+      for (const field of config.fields) if (input[field] !== undefined) values[field] = input[field];
+      for (const field of config.required) {
+        if (typeof values[field] !== "string" || !(values[field] as string).trim()) return json(400, { ok:false, error:field + " is required." });
+      }
+      for (const [field, maxLength] of Object.entries(config.max)) {
+        if (values[field] !== undefined && (typeof values[field] !== "string" || (values[field] as string).length > maxLength)) return json(400, { ok:false, error:field + " is too long or invalid." });
+        if (typeof values[field] === "string") values[field] = (values[field] as string).trim();
+      }
+      for (const [field, allowed] of Object.entries(config.enums)) {
+        if (values[field] !== undefined && !allowed.includes(values[field] as never)) return json(400, { ok:false, error:"Invalid " + field + " value." });
+      }
+      if (kind === "issue") {
+        if (values.source_feedback_id !== undefined && values.source_feedback_id !== null && values.source_feedback_id !== "") {
+          const feedbackId = Number(values.source_feedback_id);
+          if (!validId(feedbackId)) return json(400, { ok:false, error:"Source feedback ID must be a positive number." });
+          values.source_feedback_id = feedbackId;
+        } else values.source_feedback_id = null;
+      }
+      if (kind === "roadmap" && values.sort_order !== undefined) {
+        const order = Number(values.sort_order);
+        if (!Number.isInteger(order)) return json(400, { ok:false, error:"Sort order must be a whole number." });
+        values.sort_order = order;
+      }
+      if (kind === "note" && values.pinned !== undefined && typeof values.pinned !== "boolean") return json(400, { ok:false, error:"Pinned must be true or false." });
+
+      const now = new Date().toISOString();
+      values.updated_at = now;
+      if (kind === "roadmap" && values.status !== undefined) values.completed_at = values.status === "completed" ? now : null;
+      if (kind === "issue" && values.status !== undefined) values.resolved_at = ["fixed","wont_fix"].includes(values.status as string) ? now : null;
+      if (kind === "release" && values.status !== undefined) values.released_at = values.status === "published" ? now : null;
+
+      let saved;
+      if (body.id !== undefined && body.id !== null && body.id !== "") {
+        const id = Number(body.id);
+        if (!validId(id)) return json(400, { ok:false, error:"A valid record ID is required." });
+        const { data, error } = await admin.from(config.table).update(values).eq("id", id).select("*").maybeSingle();
+        if (error) throw error;
+        if (!data) return json(404, { ok:false, error:"Record not found." });
+        saved = data;
+      } else {
+        const { data, error } = await admin.from(config.table).insert(values).select("*").single();
+        if (error) throw error;
+        saved = data;
+      }
+      return json(200, { ok:true, item:saved });
+    }
+
     return json(400, { ok: false, error: "Unsupported developer request." });
   } catch (error) {
     console.error("Developer API request failed:", error);
