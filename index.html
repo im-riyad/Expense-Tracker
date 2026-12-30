@@ -7,7 +7,7 @@
 
   <title>ExpenseTracker</title>
 
-  <meta name="description" content="A secure personal expense and income tracker.">
+  <meta name="description" content="A secure personal expense, income and debt tracker.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -387,6 +387,7 @@
           <div class="seg" id="typeSeg">
             <button data-v="expense">Expense</button>
             <button data-v="income">Income</button>
+            <button data-v="debt">Debt</button>
           </div>
 
           <!-- AMOUNT -->
@@ -395,8 +396,18 @@
             <span id="amt" class="empty">0</span>
           </div>
 
+          <!-- DEBT DETAILS -->
+          <div class="seg debt-direction" id="debtDirection" hidden>
+            <button type="button" data-debt-direction="i-owe">I Owe</button>
+            <button type="button" data-debt-direction="owed-to-me">Owed to Me</button>
+          </div>
+          <div class="row2" id="personRow" hidden>
+            <input id="person" placeholder="Person’s name" maxlength="80" autocomplete="off">
+          </div>
+          <div id="repaymentInfo" class="repayment-info" hidden></div>
+
           <!-- CATEGORY SELECTION -->
-          <section class="selection-section" aria-labelledby="categoryHeading">
+          <section class="selection-section" id="categorySection" aria-labelledby="categoryHeading">
             <h2 class="selection-heading" id="categoryHeading">
               Select expense type
             </h2>
@@ -495,7 +506,7 @@
   <script src="./js/vendor/supabase.js"></script>
 
   <!-- APPLICATION -->
-  <script type="module" src="app.js?v=44"></script>
+  <script type="module" src="app.js?v=45"></script>
 
 </body>
 </html>
