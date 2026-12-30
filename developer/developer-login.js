@@ -82,6 +82,36 @@ async function api(action, extra = {}) {
   return data;
 }
 
+async function loadOverview() {
+  const status = $('overviewStatus');
+  status.hidden = true;
+  try {
+    const data = await api('dashboard_overview');
+    const m = data.metrics;
+    $('metricUsers').textContent = m.registeredUsers == null ? '—' : Number(m.registeredUsers).toLocaleString();
+    $('metricFeedback').textContent = Number(m.totalFeedback).toLocaleString();
+    $('metricNewFeedback').textContent = Number(m.newFeedback).toLocaleString();
+    $('metricBugs').textContent = Number(m.bugReports).toLocaleString();
+    $('metricRecords').textContent = Number(m.encryptedRecords).toLocaleString();
+  } catch (error) {
+    status.textContent = error.message;
+    status.hidden = false;
+    status.style.background = '#fff1f2';
+    status.style.color = '#9f1239';
+  }
+}
+
+function activateSection(sectionId) {
+  ['overviewSection', 'feedbackSection'].forEach(id => {
+    $(id).hidden = id !== sectionId;
+  });
+  document.querySelectorAll('.nav-button').forEach(button => {
+    button.classList.toggle('active', button.dataset.section === sectionId);
+  });
+  if (sectionId === 'overviewSection') loadOverview();
+  if (sectionId === 'feedbackSection') loadFeedback().catch(error => showAppStatus(error.message, true));
+}
+
 function renderFeedbackItems(items, append = false) {
   const markup = items.map(item => {
     const active = item.id === selectedFeedbackId ? ' active' : '';
@@ -209,6 +239,11 @@ async function addPrivateNote(event) {
   }
 }
 
+document.querySelectorAll('.nav-button').forEach(button => {
+  button.addEventListener('click', () => activateSection(button.dataset.section));
+});
+$('refreshOverview').addEventListener('click', loadOverview);
+
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (!client) return;
@@ -241,7 +276,7 @@ form.addEventListener('submit', async event => {
     loginCard.hidden = true;
     app.hidden = false;
     signOutButton.hidden = false;
-    await loadFeedback();
+    activateSection("overviewSection");
   } catch (error) {
     await client?.auth.signOut();
     showLoginStatus(error?.message || 'Sign-in failed. Please try again.');
