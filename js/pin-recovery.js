@@ -7,6 +7,7 @@ import { unlock } from './auth.js';
 import { redeemExistingDeviceKeyWithPassword } from './cloud-auth.js';
 import { hasLocalDataKey, replaceDataKeyPinFromRecovery, clearActiveDataKey } from './key-manager.js';
 import { replaceLocalKeyEnvelope } from './storage/key-store.js';
+import { recordSecurityEvent } from './monitoring.js';
 
 let initialized = false;
 
@@ -203,6 +204,7 @@ export function setupPinRecovery() {
       state.prefs.fails = 0;
       state.prefs.lockUntil = 0;
       savePrefs();
+      void recordSecurityEvent('pin_reset_completed', 'device_pin');
 
       await unlock();
       recoveryCommitted = true;
