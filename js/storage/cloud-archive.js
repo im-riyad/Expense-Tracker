@@ -76,8 +76,13 @@ function validateCloudRow(row, cloudUserId) {
 }
 
 function isInMonth(date, month) {
-  return typeof date === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(date) &&
-    date.slice(0, 7) === month;
+  if (typeof date !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) ||
+      date.slice(0, 7) !== month) return false;
+  const [year, monthNumber, day] = date.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, monthNumber - 1, day));
+  return parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === monthNumber - 1 &&
+    parsed.getUTCDate() === day;
 }
 
 async function invokeLifecycle(client, body) {
@@ -291,6 +296,12 @@ export async function createMonthlyArchive(cloudUserId, month) {
       restored.record_count !== records.length || !Array.isArray(restored.records) ||
       restored.records.length !== records.length ||
       JSON.stringify(restored.snapshot) !== JSON.stringify(snapshot) ||
+      restored.records.some(row => {
+        const expected = snapshot.find(item => item.id === row.record_id);
+        return !expected || Number(row.revision) !== expected.revision ||
+          Number(row.server_revision) !== expected.serverRevision;
+      }) ||
+      new Set(restored.records.map(row => row.record_id)).size !== records.length ||
       await sha256(encoder.encode(JSON.stringify(restored.snapshot))) !== snapshotDigest) {
     throw new Error('Decrypted archive payload verification failed.');
   }
