@@ -381,6 +381,8 @@ export async function restoreArchivedMonth(cloudUserId, month, { syncAfterRestor
       .eq('user_id', cloudUserId)
       .eq('period', period)
       .eq('status', 'restored')
+      .order('created_at', { ascending: false })
+      .limit(1)
       .maybeSingle();
     if (restoredError) throw new Error('The archive restoration state could not be checked. Reconnect and retry.');
     if (!restoredManifest) return false;
