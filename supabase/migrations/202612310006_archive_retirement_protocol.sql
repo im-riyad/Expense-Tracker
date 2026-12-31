@@ -232,11 +232,13 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 
-  IF TG_OP = 'UPDATE' AND OLD.transaction_month IS NOT NULL
-     AND OLD.transaction_month IS DISTINCT FROM NEW.transaction_month THEN
-    PERFORM pg_advisory_xact_lock(hashtextextended(
-      OLD.user_id::text || ':' || OLD.transaction_month::text, 0
-    ));
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.transaction_month IS NOT NULL
+       AND OLD.transaction_month IS DISTINCT FROM NEW.transaction_month THEN
+      PERFORM pg_advisory_xact_lock(hashtextextended(
+        OLD.user_id::text || ':' || OLD.transaction_month::text, 0
+      ));
+    END IF;
   END IF;
 
   v_month := NEW.transaction_month;
