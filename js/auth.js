@@ -1167,6 +1167,7 @@ export function setupAuth() {
     const displayName = $('#suDisplayName').value.trim();
     const email = $('#suEmail').value.trim().toLowerCase();
     const password = $('#suPassword').value;
+    const passwordConfirm = $('#suPasswordConfirm').value;
     const pinLength = Number($('#suPinLength').value);
     const pin1 = $('#suPin').value;
     const pin2 = $('#suPin2').value;
@@ -1198,6 +1199,12 @@ export function setupAuth() {
         `Password must contain at least ${MIN_PASSWORD_LENGTH} characters.`;
 
       $('#suPassword').focus();
+      return;
+    }
+
+    if (password !== passwordConfirm) {
+      message.textContent = 'Cloud passwords do not match.';
+      $('#suPasswordConfirm').focus();
       return;
     }
 
