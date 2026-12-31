@@ -302,6 +302,7 @@ async function performSync(cloudUserId) {
 
   if (restoreMonths.size) {
     const { restoreArchivedMonth } = await import('./cloud-archive.js');
+    let restoredAnyMonth = false;
     for (const month of [...restoreMonths].sort()) {
       const restored = await restoreArchivedMonth(cloudUserId, month, { syncAfterRestore: false });
       const hasRetiredSource = retiredRows.some(row =>
@@ -314,8 +315,9 @@ async function performSync(cloudUserId) {
       if (hasRetiredSource && !restored) {
         throw new Error('The archived month could not be restored. Your local changes remain preserved; reconnect and retry.');
       }
+      if (restored) restoredAnyMonth = true;
     }
-    return await performSync(cloudUserId);
+    if (restoredAnyMonth) return await performSync(cloudUserId);
   }
 
   const remoteById = new Map();
