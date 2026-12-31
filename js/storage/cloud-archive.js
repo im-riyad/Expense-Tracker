@@ -339,7 +339,7 @@ export async function createMonthlyArchive(cloudUserId, month) {
  * The archive object remains immutable; the server rehydrates the original
  * ciphertext rows from the client-verified payload and retained source refs.
  */
-export async function restoreArchivedMonth(cloudUserId, month) {
+export async function restoreArchivedMonth(cloudUserId, month, { syncAfterRestore = true } = {}) {
   if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
     throw new Error('A verified cloud account is required to restore archived transactions.');
   }
@@ -372,8 +372,10 @@ export async function restoreArchivedMonth(cloudUserId, month) {
       .maybeSingle();
     if (restoredError) throw new Error('The archive restoration state could not be checked. Reconnect and retry.');
     if (!restoredManifest) return false;
-    const { syncTransactions } = await import('./cloud-sync.js');
-    await syncTransactions(cloudUserId);
+    if (syncAfterRestore) {
+      const { syncTransactions } = await import('./cloud-sync.js');
+      await syncTransactions(cloudUserId);
+    }
     await put(STORES.METADATA, {
       key: `archive-month:${cloudUserId}:${month}`,
       cloudUserId,
@@ -481,8 +483,10 @@ export async function restoreArchivedMonth(cloudUserId, month) {
 
   // Reconcile the restored server snapshot into IndexedDB before the caller
   // applies its edit/delete/backdated create.
-  const { syncTransactions } = await import('./cloud-sync.js');
-  await syncTransactions(cloudUserId);
+  if (syncAfterRestore) {
+    const { syncTransactions } = await import('./cloud-sync.js');
+    await syncTransactions(cloudUserId);
+  }
   await put(STORES.METADATA, {
     key: `archive-month:${cloudUserId}:${month}`,
     cloudUserId,
