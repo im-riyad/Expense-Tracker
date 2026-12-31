@@ -83,6 +83,14 @@ BEGIN
   END IF;
 
   v_period := v_manifest.period;
+
+  -- Defense in depth: the Edge Function also rejects current/future months,
+  -- but the database must enforce the calendar boundary independently.
+  IF v_period >= date_trunc('month', now() AT TIME ZONE 'Asia/Dhaka')::date THEN
+    RAISE EXCEPTION 'Only completed previous months can be retired'
+      USING ERRCODE = '55000';
+  END IF;
+
   v_expected_count := jsonb_array_length(v_manifest.source_snapshot);
 
   IF v_expected_count <> v_manifest.record_count THEN
