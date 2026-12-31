@@ -158,7 +158,7 @@ export function renderHist() {
         <span class="category-breakdown-icon">${icon}</span>
         <span class="category-breakdown-name">${esc(category)}</span>
         <span class="category-breakdown-count">${matching.length} ${matching.length === 1 ? 'transaction' : 'transactions'}</span>
-        <strong>${money(total)}</strong>
+        <strong class="amount-expense">${money(total)}</strong>
       </div>
     `;
   }).join('');
@@ -197,7 +197,7 @@ export function renderHist() {
       html += `
         <div class="dh">
           <span>${esc(dayLabel(currentDate))}</span>
-          <span>${dayExpense ? '−' + money(dayExpense) : ''}</span>
+          <span class="amount-expense">${dayExpense ? '−' + money(dayExpense) : ''}</span>
         </div>
 
         <div class="list">
@@ -229,11 +229,12 @@ export function renderHist() {
           <button class="tx" data-id="${esc(item.id)}">
             <span class="ic">${CAT_IC[item.cat] || '🤝'}</span>
             <span class="mid">
+              <span class="tx-type-badge tx-type-debt">DEBT</span>
               <b>${esc(item.person)} · ${esc(item.note || item.cat)}</b>
               <small>${item.direction === 'i-owe' ? 'I owe' : 'Owed to me'} · ${esc(item.cat)}</small>
             <small class="tx-time">Recorded ${esc(transactionTime(item))}</small>
             </span>
-            <span class="a ${item.direction === 'i-owe' ? 'debt-out' : 'debt-in'}">${money(remaining)}</span>
+            <span class="a amount-debt">${money(remaining)}</span>
           </button>
           <div class="debt-entry-footer">
             <small>${settled ? 'Settled' : 'Outstanding'} · Original ${money(item.amount)} · Repaid ${money(repaid)}</small>
@@ -262,11 +263,12 @@ export function renderHist() {
         <button class="tx" data-id="${esc(item.id)}">
           <span class="ic">${CAT_IC[item.cat] || '✨'}</span>
           <span class="mid">
+            <span class="tx-type-badge tx-type-${item.type}">${item.type === 'income' ? 'INCOME' : 'EXPENSE'}</span>
             <b>${esc(item.note || item.cat)}</b>
             <small>${esc(item.cat)} · ${esc(item.method)}</small>
             <small class="tx-time">Recorded ${esc(transactionTime(item))}</small>
           </span>
-          <span class="a ${item.type}">
+          <span class="a amount-${item.type}">
             ${item.type === 'income' ? '+' : '−'}${money(item.amount)}
           </span>
         </button>
