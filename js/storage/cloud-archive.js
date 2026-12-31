@@ -333,3 +333,105 @@ export async function createMonthlyArchive(cloudUserId, month) {
     status: 'verified'
   };
 }
+
+
+/**
+ * Restores a committed month before any local mutation can target it.
+ * The archive object remains immutable; the server rehydrates the original
+ * ciphertext rows from the client-verified payload and retained source refs.
+ */
+export async function restoreArchivedMonth(cloudUserId, month) {
+  if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
+    throw new Error('A verified cloud account is required to restore archived transactions.');
+  }
+  const { data: userResult, error: userError } = await getSupabaseClient().auth.getUser();
+  if (userError || userResult.user?.id !== cloudUserId) {
+    throw new Error('The active cloud account could not be verified for archive restoration.');
+  }
+
+  const client = getSupabaseClient();
+  const period = `${month}-01`;
+  const { data: manifest, error: manifestError } = await client
+    .from('archive_manifests')
+    .select('id,period,status,object_path,object_bytes,sha256,record_count')
+    .eq('user_id', cloudUserId)
+    .eq('period', period)
+    .eq('status', 'committed')
+    .maybeSingle();
+
+  if (manifestError) throw new Error('The archive catalogue could not be checked. Reconnect and retry.');
+  if (!manifest) return false;
+
+  const expectedPath = `${cloudUserId}/${manifest.id}.etarchive`;
+  if (manifest.object_path !== expectedPath || !Number.isSafeInteger(Number(manifest.record_count)) ||
+      Number(manifest.record_count) < 1 || Number(manifest.record_count) > MAX_ARCHIVE_RECORDS) {
+    throw new Error('The archive manifest is invalid. No transaction was changed.');
+  }
+
+  const { data: blob, error: downloadError } = await client.storage.from(BUCKET).download(expectedPath);
+  if (downloadError || !blob) throw new Error('The archived month could not be downloaded. Reconnect before editing it.');
+  const objectBytes = new Uint8Array(await blob.arrayBuffer());
+  if (objectBytes.byteLength !== Number(manifest.object_bytes) ||
+      await sha256(objectBytes) !== manifest.sha256) {
+    throw new Error('The archive failed its integrity check. No transaction was changed.');
+  }
+
+  const container = JSON.parse(decoder.decode(objectBytes));
+  if (container.magic !== 'ETARCHIVE' || container.container_version !== CONTAINER_VERSION ||
+      container.payload_schema_version !== PAYLOAD_SCHEMA_VERSION || container.aad_version !== AAD_VERSION ||
+      container.archive_id !== manifest.id || container.period !== month ||
+      container.compression !== 'gzip' || container.encryption !== 'AES-256-GCM') {
+    throw new Error('The archive format or identity is invalid. No transaction was changed.');
+  }
+
+  const key = getActiveDataKey();
+  const decryptedText = await decryptData({
+    version: 2,
+    algorithm: 'AES-256-GCM',
+    iv: container.nonce,
+    ciphertext: container.ciphertext,
+    aad: null
+  }, key, false, archiveAAD(cloudUserId, manifest.id, month));
+  const compressed = Uint8Array.from(JSON.parse(decryptedText));
+  const decompressed = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const payload = JSON.parse(decoder.decode(await new Response(decompressed).arrayBuffer()));
+
+  if (payload.format !== 'ETARCHIVE' || payload.account_id !== cloudUserId ||
+      payload.archive_id !== manifest.id || payload.period !== month ||
+      payload.record_count !== Number(manifest.record_count) ||
+      !Array.isArray(payload.records) || payload.records.length !== Number(manifest.record_count) ||
+      !Array.isArray(payload.snapshot) || payload.snapshot.length !== payload.records.length) {
+    throw new Error('The decrypted archive contents are incomplete or do not match the manifest.');
+  }
+
+  const snapshot = new Map(payload.snapshot.map(item => [item.id, item]));
+  if (snapshot.size !== payload.records.length || payload.records.some(row => {
+    const source = snapshot.get(row.record_id);
+    return !source || Number(row.revision) !== Number(source.revision) ||
+      Number(row.server_revision) !== Number(source.serverRevision) ||
+      row.transaction_month !== period || row.user_id !== cloudUserId;
+  })) {
+    throw new Error('The archive source revisions do not match. No transaction was restored.');
+  }
+
+  const records = payload.records.map(row => ({
+    record_id: row.record_id,
+    ciphertext: row.ciphertext,
+    nonce: row.nonce,
+    format_version: row.format_version,
+    revision: row.revision,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+    server_revision: row.server_revision,
+    transaction_month: row.transaction_month
+  }));
+
+  await invokeLifecycle(client, { action: 'restore', archiveId: manifest.id, records });
+
+  // Reconcile the restored server snapshot into IndexedDB before the caller
+  // applies its edit/delete/backdated create.
+  const { syncTransactions } = await import('./cloud-sync.js');
+  await syncTransactions(cloudUserId);
+  return true;
+}
