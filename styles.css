@@ -1536,3 +1536,167 @@ details summary::-webkit-details-marker {
 .archive-catalogue-item small { color:var(--muted); font-size:11px; }
 .archive-status { flex:none; padding:4px 8px; border-radius:20px; background:var(--bg); color:var(--muted); font-size:11px; text-transform:capitalize; }
 .archive-status-verified, .archive-status-committed { color:var(--accent); font-weight:700; }
+
+
+/* =========================================================
+   PHASE 7F — HISTORY AND SETTINGS VISUAL REFINEMENT
+========================================================= */
+
+/* Give the financial overview a clearer, calmer hierarchy. */
+.history-dashboard {
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  padding: 16px;
+}
+
+.history-dashboard-heading {
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--sep);
+}
+
+.history-dashboard-heading strong,
+.category-breakdown-heading strong,
+.history-list-heading {
+  letter-spacing: -.025em;
+}
+
+.history-metrics {
+  gap: 9px;
+}
+
+.history-metric {
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 12px;
+  transition: border-color .18s ease, background .18s ease;
+}
+
+.history-metric > small {
+  letter-spacing: .01em;
+}
+
+.history-metric > strong {
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-metric.net-metric {
+  background: var(--surface-soft);
+  border-color: var(--border);
+}
+
+/* Debt balances are neutral; use structure rather than red/green coding. */
+.debt-summary {
+  gap: 10px;
+  margin: 12px 0 16px;
+}
+
+.debt-summary > div {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 13px 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.debt-summary small {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .015em;
+}
+
+.debt-summary strong {
+  margin-top: 4px;
+  font-size: clamp(17px, 4.5vw, 21px);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Category cards: consistent height, better spacing and clearer values. */
+.category-breakdown {
+  margin: 18px 0;
+}
+
+.category-breakdown-heading {
+  margin: 0 3px 10px;
+}
+
+.category-breakdown-list {
+  gap: 9px;
+}
+
+.category-breakdown-item {
+  min-height: 120px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 11px 10px;
+  box-shadow: var(--shadow-sm);
+}
+
+.category-breakdown-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+
+.category-breakdown-name {
+  line-height: 1.3;
+}
+
+.category-breakdown-item > strong {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+/* History filters and list heading should feel like one section. */
+.history-filters {
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  padding: 15px;
+}
+
+.history-list-heading {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--sep);
+}
+
+/* Settings section labels and cards share a consistent rhythm. */
+#v-set > .gt {
+  margin: 22px 2px 9px;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+}
+
+#v-set > .profile-card,
+#v-set > .profile-edit-form,
+#v-set > .settings-card,
+#v-set > .setting-card {
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 360px) {
+  .history-dashboard {
+    padding: 13px;
+  }
+
+  .history-metric {
+    padding: 10px;
+  }
+
+  .category-breakdown-list {
+    gap: 6px;
+  }
+
+  .category-breakdown-item {
+    min-height: 112px;
+    padding: 9px 7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .history-metric {
+    transition: none;
+  }
+}
