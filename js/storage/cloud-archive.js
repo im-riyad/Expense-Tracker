@@ -15,6 +15,14 @@ const MAX_ARCHIVE_RECORDS = 5000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+async function getLocalUserId() {
+  const identity = await get(STORES.METADATA, 'local-user-id');
+  if (!identity?.value || typeof identity.value !== 'string') {
+    throw new Error('Local account identity is missing. Complete migration first.');
+  }
+  return identity.value;
+}
+
 function currentDhakaMonth() {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Dhaka',
