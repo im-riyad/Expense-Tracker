@@ -315,11 +315,14 @@ async function performSync(cloudUserId) {
     }
   }
 
-  // Include cloud-only transactions and tombstones.
+  // Include cloud-only transactions and tombstones. If an old cloud row
+  // has no month index, its authenticated ciphertext can still be indexed
+  // without changing its financial revision.
   for (const [id, remote] of remoteById) {
     if (!localById.has(id)) {
       replacements.push(remote);
       downloaded++;
+      if (remoteMonthById.get(id) == null) uploadCandidates.push(remote);
     }
   }
 
