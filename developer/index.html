@@ -413,6 +413,66 @@
       *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
     }
 
+  
+    /* Feedback Manager: focused workspace layout */
+    #app:has(#feedbackSection:not([hidden])){grid-template-rows:auto auto;row-gap:20px}
+    #app:has(#feedbackSection:not([hidden])) .workspace-head{display:none}
+    #app:has(#feedbackSection:not([hidden])) .main-nav,
+    #app:has(#feedbackSection:not([hidden]))>section{grid-row:1}
+    #app:has(#feedbackSection:not([hidden]))>.foot{grid-row:2}
+    #feedbackSection .section-intro{margin:2px 0 20px}
+    #feedbackSection .filters{grid-template-columns:minmax(220px,1fr) 180px 165px auto;gap:9px;margin:0 0 16px}
+    #feedbackSection .filters input{min-height:44px;padding-left:14px}
+    #feedbackSection .filters select{min-height:44px}
+    #feedbackSection .layout{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:16px;align-items:start}
+    #feedbackSection .panel{border-radius:16px}
+    #feedbackSection .panel-head{min-height:60px;padding:16px 19px}
+    #feedbackSection .panel-head h2{font-size:13px}
+    #feedbackSection .feedback-list{max-height:calc(100vh - 300px);min-height:230px}
+    #feedbackSection .feedback-item{padding:17px 19px;border-bottom:1px solid #edf0f5}
+    #feedbackSection .feedback-item:last-child{border-bottom:0}
+    #feedbackSection .feedback-item:hover{background:#f9faff}
+    #feedbackSection .feedback-item.active{background:linear-gradient(100deg,#f2f3ff,#fafaff);box-shadow:inset 3px 0 #5b55e8}
+    #feedbackSection .feedback-item .item-top{align-items:center}
+    #feedbackSection .feedback-item .item-top strong{font-size:12px;letter-spacing:-.1px}
+    #feedbackSection .feedback-item .preview{margin-top:9px;color:#536078;font-size:12px;line-height:1.65}
+    #feedbackSection .feedback-item .item-meta{gap:8px 10px;margin-top:11px;font-size:10px}
+    #feedbackSection .feedback-item .item-meta>span:not(.pill){color:#8791a2}
+    #feedbackSection .feedback-item .pill{font-size:10px}
+    #feedbackSection .feedback-item .item-top .pill{background:#f1f3f8;border-color:#e8ebf2;color:#58657b}
+    #feedbackSection .feedback-item .item-meta .pill.bug{background:#fff1f2;border-color:#ffe0e4;color:#be3452}
+    #feedbackSection .feedback-item .item-meta .pill.suggestion{background:#eff6ff;border-color:#dceafe;color:#2563eb}
+    #feedbackSection #pageInfo{padding:13px 19px;border-top:1px solid #edf0f5;font-size:11px}
+    #feedbackSection .layout>.panel:last-child{min-height:270px}
+    #feedbackSection #feedbackDetail>.empty{min-height:210px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:28px;text-align:center;line-height:1.6}
+    #feedbackSection #feedbackDetail>.empty:before{content:"✦";display:grid;place-items:center;width:42px;height:42px;border:1px solid #e5e7fb;border-radius:13px;background:#f4f4ff;color:#625be0;font-size:19px}
+    #feedbackSection .detail{padding:21px}
+    #feedbackSection .detail-title-row h2{font-size:19px;margin-top:3px}
+    #feedbackSection .detail-message{margin:16px 0;padding:17px 18px}
+    #feedbackSection .controls{margin:16px 0}
+    #feedbackSection .section{margin-top:20px;padding-top:18px}
+    #feedbackSection .note-form textarea{min-height:92px}
+    @media(max-width:1050px){
+      #feedbackSection .filters{grid-template-columns:minmax(180px,1fr) 150px 145px auto}
+    }
+    @media(max-width:800px){
+      #app:has(#feedbackSection:not([hidden])){display:flex;flex-direction:column}
+      #app:has(#feedbackSection:not([hidden])) .workspace-head{display:none}
+      #app:has(#feedbackSection:not([hidden])) .main-nav,
+      #app:has(#feedbackSection:not([hidden]))>section,
+      #app:has(#feedbackSection:not([hidden]))>.foot{grid-row:auto}
+      #feedbackSection .filters{grid-template-columns:1fr 1fr}
+      #feedbackSection .filters input{grid-column:1/-1}
+      #feedbackSection .layout{grid-template-columns:1fr}
+      #feedbackSection .feedback-list{max-height:440px;min-height:0}
+      #feedbackSection .layout>.panel:last-child{min-height:220px}
+    }
+    @media(max-width:480px){
+      #feedbackSection .filters{grid-template-columns:1fr}
+      #feedbackSection .filters input{grid-column:auto}
+      #feedbackSection .detail{padding:15px}
+    }
+
   </style>
 </head>
 <body>
