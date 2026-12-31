@@ -70,6 +70,13 @@ async function decodeCloudRecord(row, localUserId, cloudUserId, key) {
     throw new Error('A cloud transaction could not be decrypted safely.');
   }
 
+  const actualMonth = typeof financialData.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(financialData.date)
+    ? `${financialData.date.slice(0, 7)}-01`
+    : null;
+  if (!actualMonth || (row.transaction_month != null && row.transaction_month !== actualMonth)) {
+    throw new Error('Cloud transaction month metadata does not match its authenticated transaction date. Sync stopped safely.');
+  }
+
   const createdAt = toMillis(row.created_at);
   const updatedAt = toMillis(row.updated_at, createdAt);
   const deletedAt = row.deleted_at == null ? null : toMillis(row.deleted_at);
@@ -93,7 +100,7 @@ async function decodeCloudRecord(row, localUserId, cloudUserId, key) {
   };
 }
 
-function encodeLocalRecord(record, cloudUserId) {
+async function encodeLocalRecord(record, cloudUserId, key) {
   if (
     !record ||
     record.cryptoUserId !== cloudUserId ||
@@ -106,6 +113,16 @@ function encodeLocalRecord(record, cloudUserId) {
   }
 
   validatePayload(record.payload, record.payload.iv);
+  const financialData = await decryptData(record.payload, key, true, transactionAAD(cloudUserId, record.id));
+  const date = financialData?.date;
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error('A transaction has an invalid date and cannot be synchronized safely.');
+  }
+  const [year, month, day] = date.split('-').map(Number);
+  const parsedDate = new Date(Date.UTC(year, month - 1, day));
+  if (parsedDate.getUTCFullYear() !== year || parsedDate.getUTCMonth() !== month - 1 || parsedDate.getUTCDate() !== day) {
+    throw new Error('A transaction has an invalid calendar date and cannot be synchronized safely.');
+  }
 
   return {
     user_id: cloudUserId,
@@ -113,6 +130,7 @@ function encodeLocalRecord(record, cloudUserId) {
     ciphertext: JSON.stringify(record.payload),
     nonce: record.payload.iv,
     format_version: 1,
+    transaction_month: `${date.slice(0, 7)}-01`,
     revision: Number(record.revision) || 1,
     deleted_at: record.deletedAt == null
       ? null
@@ -168,7 +186,7 @@ async function fetchRemoteRows(client, cloudUserId) {
   for (let offset = 0; ; offset += pageSize) {
     const result = await client
       .from('encrypted_records')
-      .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at,server_revision,server_updated_at')
+      .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at,server_revision,server_updated_at,transaction_month')
       .eq('user_id', cloudUserId)
       .order('record_id', { ascending: true })
       .range(offset, offset + pageSize - 1);
@@ -199,6 +217,7 @@ async function performSync(cloudUserId) {
   const localById = new Map(localRecords.map(record => [record.id, record]));
   const remoteRows = await fetchRemoteRows(client, cloudUserId);
   const remoteById = new Map();
+  const remoteMonthById = new Map(remoteRows.map(row => [row.record_id, row.transaction_month]));
 
   for (const row of remoteRows) {
     const decoded = await decodeCloudRecord(row, localUserId, cloudUserId, key);
@@ -278,6 +297,11 @@ async function performSync(cloudUserId) {
         replacements.push(remote);
         downloaded++;
       }
+      if (payloadMatches && remoteMonthById.get(local.id) == null) {
+        // Backfill the server-verifiable month index for legacy rows without
+        // changing their financial payload or server revision.
+        uploadCandidates.push(local);
+      }
     } else {
       // A local record without a cloud counterpart is uploaded as a new
       // record only when it has not previously been acknowledged by server.
@@ -305,8 +329,8 @@ async function performSync(cloudUserId) {
   // One record per RPC: a stale revision can reject only that transaction,
   // never roll back an unrelated record in the same batch.
   for (const candidate of uploadCandidates) {
-    const payload = encodeLocalRecord(candidate, cloudUserId);
-    const result = await client.rpc('sync_encrypted_records_v2', {
+    const payload = await encodeLocalRecord(candidate, cloudUserId, key);
+    const result = await client.rpc('sync_encrypted_records_v3', {
       p_records: [payload]
     });
 
