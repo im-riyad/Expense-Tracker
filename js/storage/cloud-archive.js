@@ -115,6 +115,42 @@ async function invokeLifecycle(client, body) {
  * Creates and verifies an immutable encrypted monthly archive.
  * This deliberately does not retire, delete, or modify active transaction rows.
  */
+/**
+ * Commits a previously verified completed-month archive. The server rechecks
+ * the immutable object and exact source snapshot before its atomic retirement.
+ */
+export async function commitMonthlyArchive(cloudUserId, archiveId) {
+  if (typeof cloudUserId !== 'string' || !cloudUserId.trim() ||
+      typeof archiveId !== 'string' || !archiveId.trim()) {
+    throw new Error('A verified cloud account and archive ID are required.');
+  }
+  const client = getSupabaseClient();
+  const auth = await client.auth.getUser();
+  if (auth.error || auth.data.user?.id !== cloudUserId || !auth.data.user.email_confirmed_at) {
+    throw new Error('A verified sign-in for this cloud account is required.');
+  }
+  const { data: manifest, error } = await client.from('archive_manifests')
+    .select('id,period,status,record_count')
+    .eq('id', archiveId)
+    .eq('user_id', cloudUserId)
+    .maybeSingle();
+  if (error) throw new Error('The archive manifest could not be checked.');
+  if (!manifest || manifest.status !== 'verified') {
+    throw new Error('Only a verified archive belonging to this account can be committed.');
+  }
+  const period = String(manifest.period || '').slice(0, 7);
+  if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(period) || manifest.period !== `${period}-01`) {
+    throw new Error('The archive month is invalid.');
+  }
+  const result = await invokeLifecycle(client, { action: 'commit', archiveId });
+  if (result.result?.status !== 'committed' ||
+      result.result?.archive_id !== archiveId ||
+      Number(result.result?.retired_records) !== Number(manifest.record_count)) {
+    throw new Error('The server returned an unexpected retirement result. Refresh the catalogue and inspect the database before retrying.');
+  }
+  return result.result;
+}
+
 export async function createMonthlyArchive(cloudUserId, month) {
   if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
     throw new Error('A verified cloud account is required.');
