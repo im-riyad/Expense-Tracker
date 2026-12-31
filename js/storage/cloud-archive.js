@@ -452,19 +452,17 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
 
   const existing = await getAllByIndex(STORES.TRANSACTIONS, 'userId', localUserId);
   const existingIds = new Set(existing.map(row => row.id));
+  if (!navigator.onLine) {
+    if (existing.length > 0) return 0;
+    throw new Error('Connect to the internet to restore your cloud financial history on this device.');
+  }
   const manifests = [];
   for (let offset = 0; ; offset += 100) {
     const { data, error } = await client.from('archive_manifests')
       .select('id,period,object_path,object_bytes,sha256,snapshot_digest,record_count,status')
       .eq('user_id', cloudUserId).eq('status', 'committed')
       .order('period', { ascending: true }).range(offset, offset + 99);
-    if (error) {
-      if (existing.length > 0) {
-        console.warn('Archive hydration deferred while existing local financial history remains available:', error.message);
-        return 0;
-      }
-      throw new Error('The committed archive catalogue could not be loaded. This device cannot safely finish initial history recovery while offline.');
-    }
+    if (error) throw new Error('The committed archive catalogue could not be loaded. No local records were changed.');
     manifests.push(...(data || []));
     if (!data || data.length < 100) break;
     if (manifests.length > 1200) throw new Error('The archive catalogue exceeds the supported recovery limit.');
