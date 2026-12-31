@@ -212,3 +212,54 @@ $$;
 
 REVOKE ALL ON FUNCTION public.commit_month_archive(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.commit_month_archive(uuid) TO service_role;
+
+-- Serialize every client sync write against archive commitment. The same
+-- advisory lock is acquired by commit_month_archive, closing the race where
+-- a concurrent backdated insert could otherwise arrive during retirement.
+CREATE OR REPLACE FUNCTION public.guard_archived_month_sync()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_month date;
+BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.transaction_month IS NOT NULL
+     AND OLD.transaction_month IS DISTINCT FROM NEW.transaction_month THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+      OLD.user_id::text || ':' || OLD.transaction_month::text, 0
+    ));
+  END IF;
+
+  v_month := NEW.transaction_month;
+  IF v_month IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+      NEW.user_id::text || ':' || v_month::text, 0
+    ));
+
+    IF EXISTS (
+      SELECT 1 FROM public.archive_manifests am
+      WHERE am.user_id = NEW.user_id
+        AND am.period = v_month
+        AND am.status = 'committed'
+    ) THEN
+      RAISE EXCEPTION 'This month is archived and must be restored before synchronization'
+        USING ERRCODE = '55000';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS encrypted_records_archive_month_guard
+  ON public.encrypted_records;
+CREATE TRIGGER encrypted_records_archive_month_guard
+  BEFORE INSERT OR UPDATE OF transaction_month, ciphertext, nonce, revision, deleted_at
+  ON public.encrypted_records
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_archived_month_sync();
+
+REVOKE ALL ON FUNCTION public.guard_archived_month_sync() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.guard_archived_month_sync() TO service_role;
