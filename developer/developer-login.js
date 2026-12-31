@@ -246,6 +246,7 @@ async function loadSecurity() {
       securityPinFailures: m.pinFailures24h,
       securityPinLockouts: m.pinLockouts30d,
       securityBiometricFailures: m.biometricFailures24h,
+      securityBiometricSuccesses: m.biometricSuccesses24h,
       securityRecoveryCompleted: m.recoveryCompleted7d,
       securityPendingDeletions: m.pendingAccountDeletions,
       securityCompletedDeletions: m.completedAccountDeletions30d,
