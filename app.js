@@ -37,6 +37,8 @@ import {
   setupPinRecovery
 } from './js/pin-recovery.js';
 
+import { setupPasswordVisibility } from './js/password-visibility.js';
+
 /* ---------- transactions ---------- */
 
 import {
@@ -205,6 +207,7 @@ async function boot() {
 
     setupAuth();
     setupPinRecovery();
+    setupPasswordVisibility();
     setupAutoLock();
 
     /* ---------- authenticate account ---------- */
