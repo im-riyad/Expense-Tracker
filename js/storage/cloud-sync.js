@@ -282,7 +282,7 @@ async function performSync(cloudUserId) {
         toMillis(local.deletedAt) === toMillis(retired.source_deleted_at);
       if (local.syncPending === true || !matchesRetiredBaseline) {
         if (typeof retired.transaction_month !== 'string' ||
-            !/^\\d{4}-\\d{2}-01$/.test(retired.transaction_month)) {
+            !/^\d{4}-\d{2}-01$/.test(retired.transaction_month)) {
           throw new Error('An archived transaction has invalid month metadata. Your local copy is preserved.');
         }
         restoreMonths.add(retired.transaction_month.slice(0, 7));
