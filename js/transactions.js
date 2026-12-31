@@ -209,7 +209,7 @@ export function sumHTML(full) {
           <strong class="${net < 0 ? 'r' : 'g'}">${net < 0 ? '−' : ''}${money(Math.abs(net))}</strong>
           <small>Monthly income minus monthly expenses</small>
         </div>
-      </div
+      </div>
       <section class="debt-cashflow" aria-label="Debt cash flow this month">
         <strong>Debt cash flow this month</strong>
         <div class="debt-cashflow-grid">
@@ -218,7 +218,7 @@ export function sumHTML(full) {
           <div><small>Repayments received · income</small><b class="amount-income">${money(summary.debtReceivedMonth)}</b></div>
         </div>
         <small class="debt-cashflow-note">Borrowed principal is not counted as income. Debt activity is included in the totals above.</small>
-      </section>`;
+      </section>
     </section>
   `;
 }
