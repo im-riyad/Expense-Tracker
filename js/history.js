@@ -143,7 +143,7 @@ export function renderHist() {
   if (activeDebts.length) {
     const owedByMe = activeDebts.filter(item => item.direction === 'i-owe').reduce((sum, item) => sum + Math.max(0, item.amount - (item.repayments || []).reduce((paid, payment) => paid + Number(payment.amount || 0), 0)), 0);
     const owedToMe = activeDebts.filter(item => item.direction === 'owed-to-me').reduce((sum, item) => sum + Math.max(0, item.amount - (item.repayments || []).reduce((paid, payment) => paid + Number(payment.amount || 0), 0)), 0);
-    html += `<section class="debt-summary"><div><small>I owe</small><strong>${money(owedByMe)}</strong></div><div><small>Owed to me</small><strong>${money(owedToMe)}</strong></div></section>`;
+    html += `<section class="debt-summary"><div><small>I Borrowed Money · I owe</small><strong>${money(owedByMe)}</strong></div><div><small>I Lent Money · owed to me</small><strong>${money(owedToMe)}</strong></div></section>`;
   }
 
   const todayExpenses = getCashflowEventsForDate(today()).filter(event => event.type === 'expense');
@@ -230,18 +230,18 @@ export function renderHist() {
             <span class="mid">
               <span class="tx-type-badge tx-type-debt">DEBT</span>
               <b>${esc(item.person)} · ${esc(item.note || item.cat)}</b>
-              <small>${item.direction === 'i-owe' ? 'I owe' : 'Owed to me'} · ${esc(item.cat)}</small>
+              <small>${item.direction === 'i-owe' ? 'I Borrowed Money · I owe' : 'I Lent Money · owed to me'} · ${esc(item.cat)}</small>
             <small class="tx-time">Recorded ${esc(transactionTime(item))}</small>
             </span>
             <span class="a amount-debt">${money(remaining)}</span>
           </button>
           <div class="debt-entry-footer">
-            <small>${settled ? 'Settled' : 'Outstanding'} · Original ${money(item.amount)} · Repaid ${money(repaid)}</small>
-            ${settled ? '<span class="settled-label">Settled</span>' : `<button type="button" class="lnk" data-repay="${esc(item.id)}">Record repayment</button>`}
+            <small>${settled ? 'Settled' : 'Outstanding'} · Original ${money(item.amount)} · ${item.direction === 'i-owe' ? 'Paid back' : 'Collected'} ${money(repaid)}</small>
+            ${settled ? '<span class="settled-label">Settled</span>' : `<button type="button" class="lnk" data-repay="${esc(item.id)}">${item.direction === 'i-owe' ? 'Record Payment' : 'Record Collection'}</button>`}
           </div>
           ${(item.repayments || []).length ? `
             <details class="repayment-history">
-              <summary>Repayment history (${item.repayments.length})</summary>
+              <summary>${item.direction === 'i-owe' ? 'Payment history' : 'Collection history'} (${item.repayments.length})</summary>
               ${item.repayments.slice().sort((a,b) => String(b.date).localeCompare(String(a.date)) || Number(b.ts || 0) - Number(a.ts || 0)).map(payment => `<div><span>${esc(payment.date)} · ${esc(formatTime(payment.ts))} · ${esc(payment.method)}</span><strong>${money(payment.amount)}</strong></div>`).join('')}
             </details>
           ` : ''}
