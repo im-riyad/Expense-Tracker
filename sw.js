@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'expensetracker-v55';
+const CACHE_NAME = 'expensetracker-v56';
 
 const LEGACY_CACHE_NAMES = [
   'expense-v7',
@@ -48,7 +48,8 @@ const APP_FILES = [
   './js/storage/reset.js',
   './js/storage/key-store.js',
   './js/storage/transaction-store.js',
-  './js/storage/cloud-sync.js'
+  './js/storage/cloud-sync.js',
+  './js/storage/cloud-archive.js'
 ];
 
 self.addEventListener('install', event => {
