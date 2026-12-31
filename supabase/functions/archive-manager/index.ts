@@ -64,17 +64,74 @@ async function getManifest(userId: string, archiveId: string) {
 
 async function prepare(userId: string, body: Record<string, unknown>) {
   const { archiveId, period, recordCount, expenseCount, incomeCount, debtCount, tombstoneCount,
-    plaintextBytes, compressedBytes, snapshotDigest } = body;
+    plaintextBytes, compressedBytes, records } = body;
 
   if (!isUuid(archiveId) || !isMonth(period)) {
     return json(400, { ok: false, error: "A valid archive ID and YYYY-MM period are required." });
   }
   if (![recordCount, expenseCount, incomeCount, debtCount, tombstoneCount, plaintextBytes, compressedBytes]
-    .every(isCount) || !isDigest(snapshotDigest)) {
-    return json(400, { ok: false, error: "Archive snapshot metadata is invalid." });
+    .every(isCount) || !Array.isArray(records) || records.length !== recordCount ||
+    records.length > 5000) {
+    return json(400, { ok: false, error: "Archive snapshot metadata is invalid or exceeds the supported record limit." });
   }
   if (recordCount !== expenseCount + incomeCount + debtCount || tombstoneCount > recordCount) {
     return json(400, { ok: false, error: "Archive record counts are inconsistent." });
+  }
+
+  // The server cannot inspect transaction dates because financial payloads are
+  // encrypted with the user's DEK. The client selects the calendar month after
+  // decrypting locally; this endpoint independently proves that every supplied
+  // source ID/revision still exists unchanged in the authoritative cloud layer.
+  const snapshot = new Map<string, { revision: number; serverRevision: number }>();
+  for (const entry of records) {
+    if (!entry || typeof entry !== "object") {
+      return json(400, { ok: false, error: "Archive source snapshot is invalid." });
+    }
+    const item = entry as Record<string, unknown>;
+    if (!isUuid(item.id) || !Number.isSafeInteger(item.revision) ||
+        Number(item.revision) < 1 || !Number.isSafeInteger(item.serverRevision) ||
+        Number(item.serverRevision) < 1 || snapshot.has(item.id)) {
+      return json(400, { ok: false, error: "Archive source snapshot contains invalid or duplicate records." });
+    }
+    snapshot.set(item.id, { revision: Number(item.revision), serverRevision: Number(item.serverRevision) });
+  }
+
+  const ids = [...snapshot.keys()].sort();
+  const canonicalSnapshot = ids.map(id => ({
+    id,
+    revision: snapshot.get(id)!.revision,
+    serverRevision: snapshot.get(id)!.serverRevision
+  }));
+  const digestBytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(canonicalSnapshot))
+  );
+  const actualSnapshotDigest = Array.from(new Uint8Array(digestBytes))
+    .map(byte => byte.toString(16).padStart(2, "0")).join("");
+
+  // Fetch in bounded batches and compare every revision with the current
+  // server-authoritative row. No archive manifest is created on mismatch.
+  const serverRows: Array<{ record_id: string; revision: number; server_revision: number }> = [];
+  for (let offset = 0; offset < ids.length; offset += 200) {
+    const batch = ids.slice(offset, offset + 200);
+    const { data, error } = await admin.from("encrypted_records")
+      .select("record_id,revision,server_revision")
+      .eq("user_id", userId)
+      .in("record_id", batch);
+    if (error) {
+      console.error("Archive source snapshot lookup failed:", error.code);
+      return json(503, { ok: false, error: "The cloud transaction snapshot could not be verified. Retry later." });
+    }
+    serverRows.push(...(data || []));
+  }
+
+  if (serverRows.length !== recordCount ||
+      serverRows.some(row => {
+        const expected = snapshot.get(row.record_id);
+        return !expected || Number(row.revision) !== expected.revision ||
+          Number(row.server_revision) !== expected.serverRevision;
+      })) {
+    return json(409, { ok: false, error: "Cloud transactions changed or are missing. Synchronize again before creating this archive." });
   }
 
   const objectPath = `${userId}/${archiveId}.etarchive`;
@@ -91,8 +148,8 @@ async function prepare(userId: string, body: Record<string, unknown>) {
     tombstone_count: tombstoneCount,
     plaintext_bytes: plaintextBytes,
     compressed_bytes: compressedBytes,
-    snapshot_digest: snapshotDigest
-  }).select("id, period, status, object_path, record_count, expense_count, income_count, debt_count, tombstone_count, created_at")
+    snapshot_digest: actualSnapshotDigest
+  }).select("id, period, status, object_path, record_count, expense_count, income_count, debt_count, tombstone_count, snapshot_digest, created_at")
     .single();
 
   if (error || !data) {
