@@ -353,7 +353,7 @@ export async function restoreArchivedMonth(cloudUserId, month) {
   const period = `${month}-01`;
   const { data: manifest, error: manifestError } = await client
     .from('archive_manifests')
-    .select('id,period,status,object_path,object_bytes,sha256,record_count')
+    .select('id,period,status,object_path,object_bytes,sha256,snapshot_digest,record_count')
     .eq('user_id', cloudUserId)
     .eq('period', period)
     .eq('status', 'committed')
@@ -404,28 +404,55 @@ export async function restoreArchivedMonth(cloudUserId, month) {
     throw new Error('The decrypted archive contents are incomplete or do not match the manifest.');
   }
 
-  const snapshot = new Map(payload.snapshot.map(item => [item.id, item]));
-  if (snapshot.size !== payload.records.length || payload.records.some(row => {
-    const source = snapshot.get(row.record_id);
-    return !source || Number(row.revision) !== Number(source.revision) ||
-      Number(row.server_revision) !== Number(source.serverRevision) ||
-      row.transaction_month !== period || row.user_id !== cloudUserId;
-  })) {
-    throw new Error('The archive source revisions do not match. No transaction was restored.');
+  const canonicalSnapshot = [...payload.snapshot].sort((a, b) => a.id.localeCompare(b.id));
+  const snapshot = new Map(canonicalSnapshot.map(item => [item.id, item]));
+  if (snapshot.size !== payload.records.length ||
+      await sha256(encoder.encode(JSON.stringify(canonicalSnapshot))) !== manifest.snapshot_digest) {
+    throw new Error('The archive source snapshot digest does not match. No transaction was restored.');
   }
 
-  const records = payload.records.map(row => ({
-    record_id: row.record_id,
-    ciphertext: row.ciphertext,
-    nonce: row.nonce,
-    format_version: row.format_version,
-    revision: row.revision,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-    deleted_at: row.deleted_at,
-    server_revision: row.server_revision,
-    transaction_month: row.transaction_month
-  }));
+  const seenIds = new Set();
+  const records = [];
+  for (const row of payload.records) {
+    const source = snapshot.get(row?.record_id);
+    if (!row || !source || seenIds.has(row.record_id) ||
+        row.user_id !== cloudUserId || row.transaction_month !== period ||
+        row.format_version !== 1 ||
+        !Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < 1 ||
+        !Number.isSafeInteger(Number(row.server_revision)) || Number(row.server_revision) < 1 ||
+        Number(row.revision) !== Number(source.revision) ||
+        Number(row.server_revision) !== Number(source.serverRevision) ||
+        typeof row.ciphertext !== 'string' || typeof row.nonce !== 'string') {
+      throw new Error('The archive source revisions or record metadata do not match. No transaction was restored.');
+    }
+    seenIds.add(row.record_id);
+    let encryptedPayload;
+    try { encryptedPayload = JSON.parse(row.ciphertext); }
+    catch { throw new Error('An archived transaction has invalid encrypted data. No transaction was restored.'); }
+    if (encryptedPayload?.algorithm !== 'AES-256-GCM' ||
+        ![1, 2].includes(encryptedPayload.version) ||
+        encryptedPayload.iv !== row.nonce ||
+        typeof encryptedPayload.ciphertext !== 'string') {
+      throw new Error('An archived transaction has unsupported encryption metadata. No transaction was restored.');
+    }
+    const financial = await decryptData(encryptedPayload, key, true,
+      `ExpenseTracker:transaction:v1:${cloudUserId}:${row.record_id}`);
+    if (!isInMonth(financial?.date, month)) {
+      throw new Error('An archived transaction has an invalid authenticated date. No transaction was restored.');
+    }
+    records.push({
+      record_id: row.record_id,
+      ciphertext: row.ciphertext,
+      nonce: row.nonce,
+      format_version: row.format_version,
+      revision: Number(row.revision),
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      deleted_at: row.deleted_at,
+      server_revision: Number(row.server_revision),
+      transaction_month: row.transaction_month
+    });
+  }
 
   await invokeLifecycle(client, { action: 'restore', archiveId: manifest.id, records });
 
