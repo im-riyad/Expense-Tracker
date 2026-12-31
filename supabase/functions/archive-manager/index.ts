@@ -300,6 +300,54 @@ async function markUploaded(userId: string, body: Record<string, unknown>) {
   return json(200, { ok: true, manifest: data });
 }
 
+async function commitArchive(userId: string, body: Record<string, unknown>) {
+  const archiveId = body.archiveId;
+  if (!isUuid(archiveId)) {
+    return json(400, { ok: false, error: "A valid archive ID is required." });
+  }
+
+  const manifest = await getManifest(userId, archiveId);
+  if (manifest.status !== "verified" || !manifest.verified_at ||
+      !manifest.object_path || !manifest.object_bytes || !manifest.sha256) {
+    return json(409, { ok: false, error: "Only a fully verified archive can be committed." });
+  }
+
+  if (!(await verifyStoredSourceSnapshot(userId, manifest))) {
+    return json(409, { ok: false, error: "Source transactions changed. No data was retired." });
+  }
+
+  // Re-read the exact immutable object immediately before the atomic database
+  // transition. The SQL function then rechecks and locks the complete source
+  // set and writes retirement references before deleting ciphertext.
+  const expectedPath = `${userId}/${archiveId}.etarchive`;
+  if (manifest.object_path !== expectedPath) {
+    return json(409, { ok: false, error: "Archive object path does not match its manifest." });
+  }
+  const { data: blob, error: downloadError } = await admin.storage.from(BUCKET).download(expectedPath);
+  if (downloadError || !blob) {
+    return json(409, { ok: false, error: "The verified archive object is unavailable. No data was retired." });
+  }
+  const bytes = await blob.arrayBuffer();
+  if (bytes.byteLength !== Number(manifest.object_bytes)) {
+    return json(409, { ok: false, error: "Archive object size changed. No data was retired." });
+  }
+  const digestBuffer = await crypto.subtle.digest("SHA-256", bytes);
+  const actualDigest = Array.from(new Uint8Array(digestBuffer))
+    .map(byte => byte.toString(16).padStart(2, "0")).join("");
+  if (actualDigest !== manifest.sha256) {
+    return json(409, { ok: false, error: "Archive object checksum changed. No data was retired." });
+  }
+
+  const { data, error } = await admin.rpc("commit_month_archive", {
+    p_archive_id: archiveId
+  });
+  if (error || !data || data.status !== "committed") {
+    console.error("Atomic archive commitment rejected:", error?.code || "invalid_result");
+    return json(409, { ok: false, error: "The server refused archive commitment. Original transaction data was not intentionally retired; refresh and investigate before retrying." });
+  }
+  return json(200, { ok: true, result: data });
+}
+
 async function markVerified(userId: string, body: Record<string, unknown>) {
   const archiveId = body.archiveId;
   const verification = body.verification;
@@ -350,6 +398,8 @@ Deno.serve(async (request: Request) => {
         return await markUploaded(user.id, body);
       case "verified":
         return await markVerified(user.id, body);
+      case "commit":
+        return await commitArchive(user.id, body);
       default:
         return json(400, { ok: false, error: "Unsupported archive lifecycle action." });
     }
