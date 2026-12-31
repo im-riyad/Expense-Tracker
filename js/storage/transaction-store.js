@@ -29,7 +29,7 @@ const MIGRATION_KEY = 'migration:localStorage-to-indexeddb:v1';
 const STORE = STORES.TRANSACTIONS;
 
 async function restoreMonthBeforeMutation(cloudUserId, date) {
-  if (typeof date !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     throw new Error('A valid transaction date is required before checking archived months.');
   }
   const month = date.slice(0, 7);
