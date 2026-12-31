@@ -383,7 +383,7 @@ export async function restoreArchivedMonth(cloudUserId, month, { syncAfterRestor
       archiveId: restoredManifest.id,
       status: 'restored'
     });
-    return true;
+    return false;
   }
 
   const expectedPath = `${cloudUserId}/${manifest.id}.etarchive`;
