@@ -314,11 +314,11 @@ async function performSync(cloudUserId) {
         replacements.push(remote);
         downloaded++;
       }
-      if (payloadMatches && remoteMonthById.get(local.id) == null) {
-        // Backfill the server-verifiable month index for legacy rows without
-        // changing their financial payload or server revision. Use the
-        // authoritative remote baseline when adopting an older local record.
-        uploadCandidates.push(hasServerBaseline ? local : remote);
+      if (remoteMonthById.get(local.id) == null) {
+        // Backfill the server-verifiable month index from the authenticated
+        // cloud snapshot. The normal CAS still protects the source revision.
+        // Pending local edits were handled above; this is the clean cloud copy.
+        uploadCandidates.push(remote);
       }
     } else {
       // A local record without a cloud counterpart is uploaded as a new
