@@ -129,7 +129,7 @@ BEGIN
     v_manifest.user_id, r.record_id, r.ciphertext, r.nonce, r.format_version,
     r.revision, COALESCE(r.created_at, clock_timestamp()),
     COALESCE(r.updated_at, r.created_at, clock_timestamp()),
-    r.deleted_at, r.transaction_month, 1, clock_timestamp()
+    r.deleted_at, r.transaction_month, r.server_revision, clock_timestamp()
   FROM jsonb_to_recordset(p_records) AS r(
     record_id uuid,
     ciphertext text,
