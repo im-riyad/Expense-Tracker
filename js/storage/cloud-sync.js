@@ -646,19 +646,31 @@ export function syncTransactions(cloudUserId) {
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    const cloudUserId = state.auth?.cloudUserId;
-    if (!state.unlocked || !cloudUserId) return;
+  let reconnectRefreshPromise = null;
 
-    void syncTransactions(cloudUserId)
-      .then(async () => {
-        if (!state.unlocked || state.auth?.cloudUserId !== cloudUserId) return;
-        const refreshed = await initializeTransactionStore(cloudUserId);
-        state.items = refreshed.transactions;
-        document.dispatchEvent(new CustomEvent('expense-data-changed'));
-      })
-      .catch(error => {
-        console.warn('ExpenseTracker reconnect sync deferred:', error);
-      });
+  async function refreshAfterReconnect() {
+    const cloudUserId = state.auth?.cloudUserId;
+    if (!state.unlocked || !cloudUserId || !navigator.onLine || reconnectRefreshPromise) return;
+
+    reconnectRefreshPromise = (async () => {
+      await syncTransactions(cloudUserId);
+      if (!state.unlocked || state.auth?.cloudUserId !== cloudUserId) return;
+      const refreshed = await initializeTransactionStore(cloudUserId);
+      state.items = refreshed.transactions;
+      document.dispatchEvent(new CustomEvent('expense-data-changed'));
+    })().catch(error => {
+      console.warn('ExpenseTracker background sync or automatic archive deferred:', error);
+    }).finally(() => {
+      reconnectRefreshPromise = null;
+    });
+
+    return reconnectRefreshPromise;
+  }
+
+  window.addEventListener('online', refreshAfterReconnect);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      void refreshAfterReconnect();
+    }
   });
 }
