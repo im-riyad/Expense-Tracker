@@ -3,7 +3,6 @@
 import { getSupabaseClient } from '../supabase.js';
 import { decryptData, encryptData } from '../crypto.js';
 import { getActiveDataKey } from '../key-manager.js';
-import { getLocalUserId } from './transaction-store.js';
 import { get, getAllByIndex, bulkPut, put } from './repositories.js';
 import { STORES } from './database.js';
 
