@@ -213,11 +213,32 @@ async function verifyStoredSourceSnapshot(userId: string, manifest: Record<strin
     if (error) throw new Error("Archive source revalidation is temporarily unavailable.");
     actual.push(...(data || []));
   }
-  return actual.length === expected.size && actual.every(row => {
+  if (actual.length !== expected.size || !actual.every(row => {
     const item = expected.get(row.record_id);
     return item && item.revision === Number(row.revision) &&
       item.serverRevision === Number(row.server_revision);
-  });
+  })) return false;
+
+  // Re-enumerate the full indexed month on every lifecycle transition so a
+  // transaction added after prepare cannot be silently omitted from the archive.
+  const period = String(manifest.period || "").slice(0, 7);
+  if (!isMonth(period)) return false;
+  const indexedIds: string[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await admin.from("encrypted_records")
+      .select("record_id")
+      .eq("user_id", userId)
+      .eq("transaction_month", `${period}-01`)
+      .order("record_id", { ascending: true })
+      .range(offset, offset + 499);
+    if (error) throw new Error("Archive month completeness could not be revalidated.");
+    indexedIds.push(...(data || []).map(row => row.record_id));
+    if (!data || data.length < 500) break;
+    if (indexedIds.length > 5000) return false;
+  }
+  const expectedIds = [...expected.keys()].sort();
+  return indexedIds.length === expectedIds.length &&
+    indexedIds.every((id, index) => id === expectedIds[index]);
 }
 
 async function markUploaded(userId: string, body: Record<string, unknown>) {
