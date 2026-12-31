@@ -272,3 +272,9 @@ CREATE TRIGGER encrypted_records_archive_month_guard
 
 REVOKE ALL ON FUNCTION public.guard_archived_month_sync() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.guard_archived_month_sync() TO service_role;
+
+-- v2 does not carry transaction_month and therefore cannot safely update an
+-- encrypted date without updating its partition index. Current clients use
+-- v3; cached legacy clients must refresh before synchronization.
+REVOKE ALL ON FUNCTION public.sync_encrypted_records_v2(jsonb)
+  FROM PUBLIC, anon, authenticated;
