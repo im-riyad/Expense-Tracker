@@ -243,9 +243,11 @@ async function performSync(cloudUserId) {
   }
 
   const replacements = [];
-  const uploadCandidates = remoteRows
-    .filter(row => remoteById.get(row.record_id)?.transactionMonth !== row.transaction_month)
-    .map(row => remoteById.get(row.record_id));
+  const uploadCandidates = monthIndexAvailable
+    ? remoteRows
+        .filter(row => remoteById.get(row.record_id)?.transactionMonth !== row.transaction_month)
+        .map(row => remoteById.get(row.record_id))
+    : [];
   let conflicts = 0;
   let downloaded = 0;
 
