@@ -21,6 +21,15 @@ function toMillis(value, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function transactionMonthFromDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 ||
+      parsed.getUTCDate() !== day) return null;
+  return `${value.slice(0, 7)}-01`;
+}
+
 function validatePayload(payload, nonce) {
   if (
     !payload ||
@@ -70,9 +79,7 @@ async function decodeCloudRecord(row, localUserId, cloudUserId, key) {
     throw new Error('A cloud transaction could not be decrypted safely.');
   }
 
-  const actualMonth = typeof financialData.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(financialData.date)
-    ? `${financialData.date.slice(0, 7)}-01`
-    : null;
+  const actualMonth = transactionMonthFromDate(financialData.date);
   if (!actualMonth || (row.transaction_month != null && row.transaction_month !== actualMonth)) {
     throw new Error('Cloud transaction month metadata does not match its authenticated transaction date. Sync stopped safely.');
   }
@@ -115,12 +122,8 @@ async function encodeLocalRecord(record, cloudUserId, key) {
   validatePayload(record.payload, record.payload.iv);
   const financialData = await decryptData(record.payload, key, true, transactionAAD(cloudUserId, record.id));
   const date = financialData?.date;
-  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    throw new Error('A transaction has an invalid date and cannot be synchronized safely.');
-  }
-  const [year, month, day] = date.split('-').map(Number);
-  const parsedDate = new Date(Date.UTC(year, month - 1, day));
-  if (parsedDate.getUTCFullYear() !== year || parsedDate.getUTCMonth() !== month - 1 || parsedDate.getUTCDate() !== day) {
+  const transactionMonth = transactionMonthFromDate(date);
+  if (!transactionMonth) {
     throw new Error('A transaction has an invalid calendar date and cannot be synchronized safely.');
   }
 
