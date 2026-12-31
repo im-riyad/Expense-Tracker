@@ -475,7 +475,7 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
 
   for (const manifest of manifests) {
     const month = typeof manifest.period === 'string' ? manifest.period.slice(0, 7) : '';
-    if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month) || manifest.period !== `${month}-01` ||
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || manifest.period !== `${month}-01` ||
         manifest.object_path !== `${cloudUserId}/${manifest.id}.etarchive` ||
         !Number.isSafeInteger(Number(manifest.record_count)) || Number(manifest.record_count) < 1 ||
         Number(manifest.record_count) > MAX_ARCHIVE_RECORDS || seenArchiveIds.has(manifest.id)) {
