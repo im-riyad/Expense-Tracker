@@ -4,7 +4,7 @@ import { getSupabaseClient } from '../supabase.js';
 import { decryptData, encryptData } from '../crypto.js';
 import { getActiveDataKey } from '../key-manager.js';
 import { getLocalUserId } from './transaction-store.js';
-import { getAllByIndex, bulkPut } from './repositories.js';
+import { get, getAllByIndex, bulkPut, put } from './repositories.js';
 import { STORES } from './database.js';
 
 const BUCKET = 'expense-archives';
@@ -466,6 +466,7 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
   const existingIds = new Set(existing.map(row => row.id));
   const key = getActiveDataKey();
   const recovered = [];
+  const hydrationMarkers = [];
   const seenArchiveIds = new Set();
 
   for (const manifest of manifests) {
@@ -477,6 +478,13 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
       throw new Error('A committed archive manifest is invalid. Local recovery stopped without overwriting data.');
     }
     seenArchiveIds.add(manifest.id);
+    const markerKey = `archive-hydrated:${cloudUserId}:${manifest.id}`;
+    const marker = await get(STORES.METADATA, markerKey);
+    if (marker?.sha256 === manifest.sha256 && Array.isArray(marker.recordIds) &&
+        marker.recordIds.length === Number(manifest.record_count) &&
+        marker.recordIds.every(id => existingIds.has(id))) {
+      continue;
+    }
 
     const { data: blob, error: downloadError } = await client.storage.from(BUCKET).download(manifest.object_path);
     if (downloadError || !blob) throw new Error(`Could not download archived history for ${month}. Reconnect and retry recovery.`);
@@ -509,21 +517,23 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
     }
     const snapshot = new Map(payload.snapshot.map(item => [item.id, item]));
     if (snapshot.size !== payload.records.length) throw new Error(`Archived history for ${month} contains duplicate IDs.`);
+    const archiveRecordIds = new Set();
 
     for (const row of payload.records) {
       if (!row || row.user_id !== cloudUserId || row.transaction_month !== manifest.period ||
-          typeof row.record_id !== 'string' || !row.record_id || existingIds.has(row.record_id) ||
+          typeof row.record_id !== 'string' || !row.record_id || archiveRecordIds.has(row.record_id) ||
           !Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < 1 ||
           !Number.isSafeInteger(Number(row.server_revision)) || Number(row.server_revision) < 1 ||
           row.format_version !== 1 || typeof row.ciphertext !== 'string' || typeof row.nonce !== 'string') {
-        if (existingIds.has(row?.record_id)) continue;
         throw new Error(`An archived transaction in ${month} has invalid metadata. Recovery stopped safely.`);
       }
+      archiveRecordIds.add(row.record_id);
       const source = snapshot.get(row.record_id);
       if (!source || Number(row.revision) !== Number(source.revision) ||
           Number(row.server_revision) !== Number(source.serverRevision)) {
         throw new Error(`Archived transaction revisions for ${month} do not match the snapshot.`);
       }
+      if (existingIds.has(row.record_id)) continue;
       const encryptedPayload = JSON.parse(row.ciphertext);
       if (encryptedPayload?.algorithm !== 'AES-256-GCM' || encryptedPayload.iv !== row.nonce) {
         throw new Error(`Archived transaction encryption metadata for ${month} is invalid.`);
@@ -545,8 +555,11 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
       });
       existingIds.add(row.record_id);
     }
+    hydrationMarkers.push({ key: markerKey, cloudUserId, archiveId: manifest.id,
+      sha256: manifest.sha256, recordIds: [...archiveRecordIds] });
   }
 
   if (recovered.length) await bulkPut(STORES.TRANSACTIONS, recovered);
+  for (const marker of hydrationMarkers) await put(STORES.METADATA, marker);
   return recovered.length;
 }
