@@ -450,6 +450,7 @@ export async function restoreArchivedMonth(cloudUserId, month) {
       updated_at: row.updated_at,
       deleted_at: row.deleted_at,
       server_revision: Number(row.server_revision),
+      server_updated_at: row.server_updated_at,
       transaction_month: row.transaction_month
     });
   }
