@@ -450,20 +450,26 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
     throw new Error('The verified cloud account could not be confirmed for archive recovery.');
   }
 
+  const existing = await getAllByIndex(STORES.TRANSACTIONS, 'userId', localUserId);
+  const existingIds = new Set(existing.map(row => row.id));
   const manifests = [];
   for (let offset = 0; ; offset += 100) {
     const { data, error } = await client.from('archive_manifests')
-      .select('id,period,object_path,object_bytes,sha256,record_count,status')
+      .select('id,period,object_path,object_bytes,sha256,snapshot_digest,record_count,status')
       .eq('user_id', cloudUserId).eq('status', 'committed')
       .order('period', { ascending: true }).range(offset, offset + 99);
-    if (error) throw new Error('The committed archive catalogue could not be loaded. Local recovery stopped safely.');
+    if (error) {
+      if (existing.length > 0) {
+        console.warn('Archive hydration deferred while existing local financial history remains available:', error.message);
+        return 0;
+      }
+      throw new Error('The committed archive catalogue could not be loaded. This device cannot safely finish initial history recovery while offline.');
+    }
     manifests.push(...(data || []));
     if (!data || data.length < 100) break;
     if (manifests.length > 1200) throw new Error('The archive catalogue exceeds the supported recovery limit.');
   }
 
-  const existing = await getAllByIndex(STORES.TRANSACTIONS, 'userId', localUserId);
-  const existingIds = new Set(existing.map(row => row.id));
   const key = getActiveDataKey();
   const recovered = [];
   const hydrationMarkers = [];
@@ -515,8 +521,12 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
         !Array.isArray(payload.snapshot) || payload.snapshot.length !== payload.records.length) {
       throw new Error(`Archived history for ${month} is incomplete. Recovery stopped safely.`);
     }
-    const snapshot = new Map(payload.snapshot.map(item => [item.id, item]));
-    if (snapshot.size !== payload.records.length) throw new Error(`Archived history for ${month} contains duplicate IDs.`);
+    const canonicalSnapshot = [...payload.snapshot].sort((a, b) => a.id.localeCompare(b.id));
+    const snapshot = new Map(canonicalSnapshot.map(item => [item.id, item]));
+    if (snapshot.size !== payload.records.length ||
+        await sha256(encoder.encode(JSON.stringify(canonicalSnapshot))) !== manifest.snapshot_digest) {
+      throw new Error(`Archived history for ${month} failed its source snapshot check.`);
+    }
     const archiveRecordIds = new Set();
 
     for (const row of payload.records) {
