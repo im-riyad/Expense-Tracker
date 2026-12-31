@@ -28,6 +28,15 @@ const MIGRATION_KEY = 'migration:localStorage-to-indexeddb:v1';
 
 const STORE = STORES.TRANSACTIONS;
 
+async function restoreMonthBeforeMutation(cloudUserId, date) {
+  if (typeof date !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) {
+    throw new Error('A valid transaction date is required before checking archived months.');
+  }
+  const month = date.slice(0, 7);
+  const { restoreArchivedMonth } = await import('./cloud-archive.js');
+  await restoreArchivedMonth(cloudUserId, month);
+}
+
 /* ---------- account identity ---------- */
 
 export async function getLocalUserId() {
@@ -466,6 +475,7 @@ export async function createTransaction(userId, cloudUserId, data) {
 
   const key = getActiveDataKey();
   const valid = validateTransaction(data);
+  await restoreMonthBeforeMutation(cloudUserId, valid.date);
   const now = Date.now();
 
   if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
@@ -522,39 +532,40 @@ export async function updateTransaction(
 
   const key = getActiveDataKey();
 
-  const existing = await get(
-    STORE,
-    transactionId
-  );
+  let existing = await get(STORE, transactionId);
 
-  if (
-    !existing ||
-    existing.userId !== currentUserId
-  ) {
-    throw new Error(
-      'Transaction not found.'
-    );
+  if (!existing || existing.userId !== currentUserId) {
+    throw new Error('Transaction not found.');
   }
-
   if (existing.cryptoUserId !== cloudUserId) {
     throw new Error('Transaction encryption identity does not match the signed-in cloud account.');
   }
-
   if (existing.syncConflict) {
     throw new Error('Resolve this transaction sync conflict before editing it.');
   }
-
   if (existing.deletedAt != null) {
-    throw new Error(
-      'Deleted transactions cannot be edited.'
-    );
+    throw new Error('Deleted transactions cannot be edited.');
   }
 
-  const decrypted = existing.encrypted === true
+  let decrypted = existing.encrypted === true
     ? await decryptTransaction(existing, key)
     : existing;
-
   const valid = validateTransaction(data);
+
+  // Restore both the source month and destination month before changing a
+  // transaction's date. Re-read IndexedDB after restoration/synchronization
+  // so the edit uses the latest acknowledged server baseline.
+  await restoreMonthBeforeMutation(cloudUserId, decrypted.date);
+  if (valid.date.slice(0, 7) !== decrypted.date.slice(0, 7)) {
+    await restoreMonthBeforeMutation(cloudUserId, valid.date);
+  }
+  existing = await get(STORE, transactionId);
+  if (!existing || existing.userId !== currentUserId || existing.syncConflict) {
+    throw new Error('The transaction changed during archive restoration. Review synchronization before retrying.');
+  }
+  decrypted = existing.encrypted === true
+    ? await decryptTransaction(existing, key)
+    : existing;
   const now = Date.now();
 
   const updated = {
@@ -606,29 +617,26 @@ export async function softDeleteTransaction(
 
   const key = getActiveDataKey();
 
-  const existing = await get(
-    STORE,
-    transactionId
-  );
-
-  if (
-    !existing ||
-    existing.userId !== currentUserId
-  ) {
-    throw new Error(
-      'Transaction not found.'
-    );
+  let existing = await get(STORE, transactionId);
+  if (!existing || existing.userId !== currentUserId) {
+    throw new Error('Transaction not found.');
   }
-
   if (existing.cryptoUserId !== cloudUserId) {
     throw new Error('Transaction encryption identity does not match the signed-in cloud account.');
   }
-
   if (existing.syncConflict) {
     throw new Error('Resolve this transaction sync conflict before deleting it.');
   }
 
-  const decrypted = existing.encrypted === true
+  let decrypted = existing.encrypted === true
+    ? await decryptTransaction(existing, key)
+    : existing;
+  await restoreMonthBeforeMutation(cloudUserId, decrypted.date);
+  existing = await get(STORE, transactionId);
+  if (!existing || existing.userId !== currentUserId || existing.syncConflict) {
+    throw new Error('The transaction changed during archive restoration. Review synchronization before retrying.');
+  }
+  decrypted = existing.encrypted === true
     ? await decryptTransaction(existing, key)
     : existing;
 
