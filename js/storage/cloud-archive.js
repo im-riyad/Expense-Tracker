@@ -17,7 +17,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 function monthBounds(month) {
-  if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     throw new Error('Choose a valid archive month.');
   }
   const [year, monthNumber] = month.split('-').map(Number);
@@ -76,7 +76,7 @@ function validateCloudRow(row, cloudUserId) {
 }
 
 function isInMonth(date, month) {
-  if (typeof date !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) ||
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
       date.slice(0, 7) !== month) return false;
   const [year, monthNumber, day] = date.split('-').map(Number);
   const parsed = new Date(Date.UTC(year, monthNumber - 1, day));
