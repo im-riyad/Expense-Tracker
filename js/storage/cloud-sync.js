@@ -11,6 +11,8 @@ import { recordMonitoringEvent } from '../monitoring.js';
 
 const STORE = STORES.TRANSACTIONS;
 
+let monthIndexAvailable = true;
+
 function transactionAAD(cloudUserId, recordId) {
   return `ExpenseTracker:transaction:v1:${cloudUserId}:${recordId}`;
 }
@@ -187,12 +189,24 @@ async function fetchRemoteRows(client, cloudUserId) {
   const pageSize = 500;
 
   for (let offset = 0; ; offset += pageSize) {
-    const result = await client
+    let result = await client
       .from('encrypted_records')
       .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at,server_revision,server_updated_at,transaction_month')
       .eq('user_id', cloudUserId)
       .order('record_id', { ascending: true })
       .range(offset, offset + pageSize - 1);
+
+    if (result.error && /transaction_month|column .* does not exist|schema cache/i.test(result.error.message || '')) {
+      monthIndexAvailable = false;
+      result = await client
+        .from('encrypted_records')
+        .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at,server_revision,server_updated_at')
+        .eq('user_id', cloudUserId)
+        .order('record_id', { ascending: true })
+        .range(offset, offset + pageSize - 1);
+    } else if (!result.error) {
+      monthIndexAvailable = true;
+    }
 
     if (result.error) throw new Error(result.error.message);
     rows.push(...(result.data || []));
@@ -336,7 +350,7 @@ async function performSync(cloudUserId) {
   // never roll back an unrelated record in the same batch.
   for (const candidate of uploadCandidates) {
     const payload = await encodeLocalRecord(candidate, cloudUserId, key);
-    const result = await client.rpc('sync_encrypted_records_v3', {
+    const result = await client.rpc(monthIndexAvailable ? 'sync_encrypted_records_v3' : 'sync_encrypted_records_v2', {
       p_records: [payload]
     });
 
