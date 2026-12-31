@@ -13,7 +13,7 @@ import {
   migrateLegacyTransactions
 } from './js/storage/migration.js';
 
-import { initializeTransactionStore } from './js/storage/transaction-store.js?v=archive-restore-5';
+import { initializeTransactionStore } from './js/storage/transaction-store.js?v=automatic-archive-1';
 
 import { bioSupported } from './js/crypto.js';
 import { initializeMonitoring, recordMonitoringEvent, recordProductAnalytics } from './js/monitoring.js';
@@ -65,7 +65,7 @@ import {
   setupSettings,
   configureSettings,
   renderSet
-} from './js/settings.js?v=48';
+} from './js/settings.js?v=49';
 
 /* ---------- backup ---------- */
 
