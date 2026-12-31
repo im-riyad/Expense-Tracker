@@ -1743,3 +1743,13 @@ details summary::-webkit-details-marker {
 .password-field:focus-within > input {
   box-shadow: 0 0 0 2px var(--accent);
 }
+
+/* Debt cash-flow breakdown in the financial overview */
+.debt-cashflow { margin-top: 11px; padding: 12px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface-soft); }
+.debt-cashflow > strong { display: block; margin-bottom: 9px; font-size: 12px; font-weight: 750; }
+.debt-cashflow-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.debt-cashflow-grid > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.debt-cashflow-grid small { color: var(--muted); font-size: 10px; line-height: 1.3; }
+.debt-cashflow-grid b { font-size: 13px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.debt-cashflow-note { display: block; margin-top: 9px; color: var(--muted); font-size: 10px; line-height: 1.4; }
+@media (max-width: 360px) { .debt-cashflow { padding: 10px; } .debt-cashflow-grid { gap: 5px; } .debt-cashflow-grid small { font-size: 9px; } .debt-cashflow-grid b { font-size: 11px; } }
