@@ -534,19 +534,21 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
           Number(row.server_revision) !== Number(source.serverRevision)) {
         throw new Error(`Archived transaction revisions for ${month} do not match the snapshot.`);
       }
+      const encryptedPayload = JSON.parse(row.ciphertext);
+      if (encryptedPayload?.algorithm !== 'AES-256-GCM' || encryptedPayload.iv !== row.nonce ||
+          ![1, 2].includes(encryptedPayload.version) || typeof encryptedPayload.ciphertext !== 'string') {
+        throw new Error(`Archived transaction encryption metadata for ${month} is invalid.`);
+      }
       if (existingIds.has(row.record_id)) {
         const local = existingById.get(row.record_id);
         if (Number(local.revision) !== Number(row.revision) ||
             Number(local.serverRevision) !== Number(row.server_revision) ||
             local.cryptoUserId !== cloudUserId || local.encrypted !== true ||
-            local.encryptionVersion !== 1) {
+            local.encryptionVersion !== 1 || local.deletedAt !== (row.deleted_at ?? null) ||
+            JSON.stringify(local.payload) !== JSON.stringify(encryptedPayload)) {
           throw new Error(`A local transaction conflicts with archived history for ${month}. No local data was overwritten.`);
         }
         continue;
-      }
-      const encryptedPayload = JSON.parse(row.ciphertext);
-      if (encryptedPayload?.algorithm !== 'AES-256-GCM' || encryptedPayload.iv !== row.nonce) {
-        throw new Error(`Archived transaction encryption metadata for ${month} is invalid.`);
       }
       const financial = await decryptData(encryptedPayload, key, true,
         `ExpenseTracker:transaction:v1:${cloudUserId}:${row.record_id}`);
