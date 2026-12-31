@@ -359,7 +359,30 @@ export async function restoreArchivedMonth(cloudUserId, month) {
     .maybeSingle();
 
   if (manifestError) throw new Error('The archive catalogue could not be checked. Reconnect and retry.');
-  if (!manifest) return false;
+  if (!manifest) {
+    // A previous restore may have committed on the server while its response
+    // or subsequent client sync was interrupted. Reconcile that state instead
+    // of leaving this device permanently marked as archived.
+    const { data: restoredManifest, error: restoredError } = await client
+      .from('archive_manifests')
+      .select('id,period,status')
+      .eq('user_id', cloudUserId)
+      .eq('period', period)
+      .eq('status', 'restored')
+      .maybeSingle();
+    if (restoredError) throw new Error('The archive restoration state could not be checked. Reconnect and retry.');
+    if (!restoredManifest) return false;
+    const { syncTransactions } = await import('./cloud-sync.js');
+    await syncTransactions(cloudUserId);
+    await put(STORES.METADATA, {
+      key: `archive-month:${cloudUserId}:${month}`,
+      cloudUserId,
+      period,
+      archiveId: restoredManifest.id,
+      status: 'restored'
+    });
+    return true;
+  }
 
   const expectedPath = `${cloudUserId}/${manifest.id}.etarchive`;
   if (manifest.object_path !== expectedPath || !Number.isSafeInteger(Number(manifest.record_count)) ||
@@ -460,6 +483,13 @@ export async function restoreArchivedMonth(cloudUserId, month) {
   // applies its edit/delete/backdated create.
   const { syncTransactions } = await import('./cloud-sync.js');
   await syncTransactions(cloudUserId);
+  await put(STORES.METADATA, {
+    key: `archive-month:${cloudUserId}:${month}`,
+    cloudUserId,
+    period,
+    archiveId: manifest.id,
+    status: 'restored'
+  });
   return true;
 }
 
