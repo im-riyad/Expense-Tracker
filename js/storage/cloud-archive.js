@@ -15,6 +15,18 @@ const MAX_ARCHIVE_RECORDS = 5000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+function currentDhakaMonth() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit'
+  }).formatToParts(new Date());
+  const year = parts.find(part => part.type === 'year')?.value;
+  const month = parts.find(part => part.type === 'month')?.value;
+  if (!year || !month) throw new Error('Could not determine the current calendar month.');
+  return `${year}-${month}`;
+}
+
 function monthBounds(month) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     throw new Error('Choose a valid archive month.');
@@ -190,9 +202,9 @@ export async function createMonthlyArchive(cloudUserId, month) {
   }
 
   // Keep the current calendar month active. Older months only.
-  const now = new Date();
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  if (month >= currentMonth) throw new Error('Only completed previous months can be archived.');
+  if (month >= currentDhakaMonth()) {
+    throw new Error('Only completed previous months can be archived.');
+  }
 
   const records = selected.map(item => item.source);
   const expenseCount = selected.filter(item => item.financial.type === 'expense').length;
