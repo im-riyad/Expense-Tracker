@@ -139,7 +139,7 @@ export async function commitMonthlyArchive(cloudUserId, archiveId) {
     throw new Error('Only a verified archive belonging to this account can be committed.');
   }
   const period = String(manifest.period || '').slice(0, 7);
-  if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(period) || manifest.period !== `${period}-01`) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period) || manifest.period !== `${period}-01`) {
     throw new Error('The archive month is invalid.');
   }
   const result = await invokeLifecycle(client, { action: 'commit', archiveId });
