@@ -348,6 +348,50 @@ async function commitArchive(userId: string, body: Record<string, unknown>) {
   return json(200, { ok: true, result: data });
 }
 
+async function restoreArchive(userId: string, body: Record<string, unknown>) {
+  const archiveId = body.archiveId;
+  const records = body.records;
+  if (!isUuid(archiveId) || !Array.isArray(records) || records.length > 5000) {
+    return json(400, { ok: false, error: "A valid archive ID and restore record list are required." });
+  }
+
+  const manifest = await getManifest(userId, archiveId);
+  if (manifest.status !== "committed" || !manifest.object_path ||
+      !manifest.object_bytes || !manifest.sha256 ||
+      records.length !== Number(manifest.record_count)) {
+    return json(409, { ok: false, error: "The committed archive or supplied restore set is incomplete." });
+  }
+
+  const expectedPath = `${userId}/${archiveId}.etarchive`;
+  if (manifest.object_path !== expectedPath) {
+    return json(409, { ok: false, error: "Archive object path does not match its manifest." });
+  }
+  const { data: blob, error: downloadError } = await admin.storage.from(BUCKET).download(expectedPath);
+  if (downloadError || !blob) {
+    return json(409, { ok: false, error: "The original archive object is unavailable. Restore was not started." });
+  }
+  const bytes = await blob.arrayBuffer();
+  if (bytes.byteLength !== Number(manifest.object_bytes)) {
+    return json(409, { ok: false, error: "Archive object size changed. Restore was refused." });
+  }
+  const digestBuffer = await crypto.subtle.digest("SHA-256", bytes);
+  const actualDigest = Array.from(new Uint8Array(digestBuffer))
+    .map(byte => byte.toString(16).padStart(2, "0")).join("");
+  if (actualDigest !== manifest.sha256) {
+    return json(409, { ok: false, error: "Archive checksum verification failed. Restore was refused." });
+  }
+
+  const { data, error } = await admin.rpc("restore_month_archive", {
+    p_archive_id: archiveId,
+    p_records: records
+  });
+  if (error || !data || data.status !== "restored") {
+    console.error("Atomic archive restoration rejected:", error?.code || "invalid_result");
+    return json(409, { ok: false, error: "The server refused restoration. The archive object remains unchanged." });
+  }
+  return json(200, { ok: true, result: data });
+}
+
 async function markVerified(userId: string, body: Record<string, unknown>) {
   const archiveId = body.archiveId;
   const verification = body.verification;
@@ -400,6 +444,8 @@ Deno.serve(async (request: Request) => {
         return await markVerified(user.id, body);
       case "commit":
         return await commitArchive(user.id, body);
+      case "restore":
+        return await restoreArchive(user.id, body);
       default:
         return json(400, { ok: false, error: "Unsupported archive lifecycle action." });
     }
