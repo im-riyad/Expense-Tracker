@@ -349,9 +349,15 @@ const developmentKinds = {
     ["target_version","Target version","text",false],["sort_order","Sort order","number",false]
   ]},
   issue: { title:"Engineering issues", singular:"issue", fields:[
-    ["title","Title","text",true],["description","Description","textarea",false],
+    ["title","Title","text",true],["description","Description / context","textarea",false],
     ["status","Status","select",true,["open","investigating","fixed","wont_fix"]],
     ["severity","Severity","select",true,["low","normal","high","critical"]],
+    ["priority","Priority","select",true,["low","normal","high","urgent"]],
+    ["component","Affected component","text",false],["app_version","Affected app version","text",false],
+    ["environment","Environment (browser / device)","text",false],
+    ["reproduction_steps","Steps to reproduce","textarea",false],
+    ["expected_result","Expected result","textarea",false],["actual_result","Actual result","textarea",false],
+    ["assignee","Assigned to","text",false],["resolution","Resolution details","textarea",false],
     ["source_feedback_id","Linked feedback ID (optional)","number",false]
   ]},
   release: { title:"Release history", singular:"release", fields:[
@@ -405,10 +411,14 @@ function renderDevelopmentRecords() {
   target.innerHTML=developmentItems.map(item=>{
     const title=activeDevelopmentKind==="release"?(item.version+" · "+item.title):item.title;
     const body=activeDevelopmentKind==="note"?item.body:activeDevelopmentKind==="release"?item.summary:item.description;
+    const issueDetails=activeDevelopmentKind==="issue"?[["Steps",item.reproduction_steps],["Expected",item.expected_result],["Actual",item.actual_result],["Resolution",item.resolution]].filter(([,value])=>value):[];
     const meta=[];
     if(item.status) meta.push(developmentLabel(item.status));
     if(item.priority) meta.push("Priority: "+developmentLabel(item.priority));
     if(item.severity) meta.push("Severity: "+developmentLabel(item.severity));
+    if(item.component) meta.push("Component: "+item.component);
+    if(item.app_version) meta.push("Version: "+item.app_version);
+    if(item.assignee) meta.push("Assigned: "+item.assignee);
     if(item.category) meta.push(developmentLabel(item.category));
     if(item.note_type) meta.push(developmentLabel(item.note_type));
     if(item.target_version) meta.push("Target "+item.target_version);
@@ -416,7 +426,7 @@ function renderDevelopmentRecords() {
     if(item.pinned) meta.push("Pinned");
     meta.push(formatDate(item.updated_at||item.created_at));
     return '<article class="dev-record"><div class="item-top"><strong>'+escapeHTML(title)+'</strong><span class="pill">#'+item.id+'</span></div>'+
-      (body?'<p>'+escapeHTML(body)+'</p>':'')+'<div class="dev-record-meta">'+meta.map(x=>'<span>'+escapeHTML(x)+'</span>').join('')+'</div>'+
+      (body?'<p>'+escapeHTML(body)+'</p>':'')+(issueDetails.length?'<div class="dev-record-meta">'+issueDetails.map(([label,value])=>'<span><strong>'+label+':</strong> '+escapeHTML(value)+'</span>').join('')+'</div>':'')+'<div class="dev-record-meta">'+meta.map(x=>'<span>'+escapeHTML(x)+'</span>').join('')+'</div>'+
       '<div class="dev-record-actions"><button class="btn small" type="button" data-dev-edit="'+item.id+'">Edit</button><button class="btn small" type="button" data-dev-delete="'+item.id+'">Delete</button></div></article>';
   }).join('');
 }
