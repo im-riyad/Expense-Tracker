@@ -91,6 +91,14 @@ BEGIN
        OR ar.source_revision IS DISTINCT FROM r.revision
        OR ar.source_server_revision IS DISTINCT FROM r.server_revision
        OR ar.source_deleted_at IS DISTINCT FROM r.deleted_at
+       OR ar.source_format_version IS DISTINCT FROM r.format_version
+       OR ar.source_created_at IS DISTINCT FROM r.created_at
+       OR ar.source_updated_at IS DISTINCT FROM r.updated_at
+       OR ar.source_server_updated_at IS DISTINCT FROM r.server_updated_at
+       OR ar.source_ciphertext_sha256 IS DISTINCT FROM encode(extensions.digest(
+         convert_to(jsonb_build_array(r.ciphertext, r.nonce, r.format_version)::text, 'UTF8'),
+         'sha256'
+       ), 'hex')
   ) THEN
     RAISE EXCEPTION 'Restore payload does not match the original archived record set'
       USING ERRCODE = '40001';
