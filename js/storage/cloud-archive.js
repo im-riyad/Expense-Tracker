@@ -463,8 +463,7 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
   }
 
   const existing = await getAllByIndex(STORES.TRANSACTIONS, 'userId', localUserId);
-  const existingById = new Map(existing.map(row => [row.id, row]));
-  const existingIds = new Set(existingById.keys());
+  const existingIds = new Set(existing.map(row => row.id));
   const key = getActiveDataKey();
   const recovered = [];
   const hydrationMarkers = [];
@@ -539,17 +538,10 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
           ![1, 2].includes(encryptedPayload.version) || typeof encryptedPayload.ciphertext !== 'string') {
         throw new Error(`Archived transaction encryption metadata for ${month} is invalid.`);
       }
-      if (existingIds.has(row.record_id)) {
-        const local = existingById.get(row.record_id);
-        if (Number(local.revision) !== Number(row.revision) ||
-            Number(local.serverRevision) !== Number(row.server_revision) ||
-            local.cryptoUserId !== cloudUserId || local.encrypted !== true ||
-            local.encryptionVersion !== 1 || local.deletedAt !== (row.deleted_at ?? null) ||
-            JSON.stringify(local.payload) !== JSON.stringify(encryptedPayload)) {
-          throw new Error(`A local transaction conflicts with archived history for ${month}. No local data was overwritten.`);
-        }
-        continue;
-      }
+      // Existing local rows may contain legitimate offline edits. Never
+      // overwrite or block them here; the retired-record sync protocol will
+      // compare their source revisions and require cloud restoration if needed.
+      if (existingIds.has(row.record_id)) continue;
       const financial = await decryptData(encryptedPayload, key, true,
         `ExpenseTracker:transaction:v1:${cloudUserId}:${row.record_id}`);
       if (!isInMonth(financial?.date, month)) {
