@@ -477,7 +477,7 @@ export async function initializeTransactionStore(cloudUserId) {
   // after successful transaction mutations and reconnect synchronization.
   if (typeof navigator === 'undefined' || navigator.onLine) {
     const { archiveCompletedMonthsAutomatically } = await import('./cloud-archive.js');
-    await archiveCompletedMonthsAutomatically(cloudUserId).catch(error => {
+    void archiveCompletedMonthsAutomatically(cloudUserId).catch(error => {
       console.warn('Automatic cloud archival was deferred safely:', error);
     });
   }
