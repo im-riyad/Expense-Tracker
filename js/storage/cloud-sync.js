@@ -217,6 +217,37 @@ async function fetchRemoteRows(client, cloudUserId) {
   return rows;
 }
 
+
+async function fetchRetiredRows(client, cloudUserId) {
+  const rows = [];
+  const pageSize = 500;
+
+  for (let offset = 0; ; offset += pageSize) {
+    const result = await client
+      .from('archive_retired_records')
+      .select('user_id,record_id,archive_id,transaction_month,source_revision,source_server_revision,source_deleted_at')
+      .eq('user_id', cloudUserId)
+      .order('record_id', { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    // Before the retirement migration is installed, the table legitimately
+    // does not exist. Any other failure must stop sync rather than guessing.
+    if (result.error) {
+      const missingTable =
+        result.error.code === '42P01' ||
+        result.error.code === 'PGRST205' ||
+        /archive_retired_records.*(does not exist|not find)|relation .*archive_retired_records/i.test(result.error.message || '');
+      if (missingTable) return [];
+      throw new Error('Archive synchronization references could not be checked. Sync stopped safely.');
+    }
+
+    rows.push(...(result.data || []));
+    if (!result.data || result.data.length < pageSize) break;
+  }
+
+  return rows;
+}
+
 async function performSync(cloudUserId) {
   if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
     throw new Error('A verified cloud account is required for synchronization.');
@@ -234,8 +265,9 @@ async function performSync(cloudUserId) {
   const localRecords = await getAllByIndex(STORE, 'userId', localUserId);
   const localById = new Map(localRecords.map(record => [record.id, record]));
   const remoteRows = await fetchRemoteRows(client, cloudUserId);
+  const retiredRows = await fetchRetiredRows(client, cloudUserId);
+  const retiredById = new Map(retiredRows.map(row => [row.record_id, row]));
   const remoteById = new Map();
-  const remoteMonthById = new Map(remoteRows.map(row => [row.record_id, row.transaction_month]));
 
   for (const row of remoteRows) {
     const decoded = await decodeCloudRecord(row, localUserId, cloudUserId, key);
@@ -263,6 +295,29 @@ async function performSync(cloudUserId) {
     }
 
     const remote = remoteById.get(local.id);
+    const retired = retiredById.get(local.id);
+
+    // A committed archive intentionally removes the active ciphertext row.
+    // A device with the exact archived baseline keeps its local encrypted
+    // copy and treats the retirement reference as the authoritative cloud
+    // counterpart. Never re-upload it into PostgreSQL just because it is
+    // absent from encrypted_records.
+    if (!remote && retired) {
+      if (local.syncConflict) continue;
+
+      const retirementMatches =
+        Number(local.revision) === Number(retired.source_revision) &&
+        Number(local.serverRevision) === Number(retired.source_server_revision) &&
+        toMillis(local.deletedAt) === toMillis(retired.source_deleted_at);
+
+      if (local.syncPending === true || !retirementMatches) {
+        throw new Error(
+          'This device has a local transaction change that predates cloud archival. Your local copy is preserved. Restore that month before synchronizing this change.'
+        );
+      }
+
+      continue;
+    }
 
     if (local.syncConflict) {
       continue;
