@@ -42,6 +42,7 @@ import {
 } from './storage/transaction-store.js';
 
 import { syncTransactions } from './storage/cloud-sync.js';
+import { recordSecurityEvent } from './monitoring.js';
 import { resetApplicationData } from './storage/reset.js';
 
 import {
@@ -534,9 +535,11 @@ async function tryPin() {
       }
 
       savePrefs();
+      void recordSecurityEvent('pin_failed', 'device_pin');
       wiggle($('#dots'));
 
       if (lockDuration > 0) {
+        void recordSecurityEvent('pin_lockout_started', 'device_pin');
         checkLockout();
       } else {
         setMessage('#lkMsg', 'Incorrect PIN.');
@@ -585,6 +588,7 @@ async function tryPin() {
     state.prefs.lockUntil = 0;
 
     savePrefs();
+    void recordSecurityEvent('pin_unlocked', 'device_pin');
 
     /*
      * Existing verified accounts can create their first
@@ -1997,11 +2001,13 @@ export function setupAuth() {
 
     try {
       state.encryptionKey = await unlockDataKeyWithBiometric();
+      void recordSecurityEvent('biometric_succeeded', 'biometric');
       await unlock();
     } catch (error) {
       state.encryptionKey = null;
       state.items = [];
       clearActiveDataKey();
+      void recordSecurityEvent('biometric_failed', 'biometric');
 
       setMessage(
         '#lkMsg',
