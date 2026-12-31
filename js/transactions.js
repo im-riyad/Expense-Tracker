@@ -396,7 +396,7 @@ export function renderForm() {
     const repaid = (debt?.repayments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
     const remaining = Math.max(0, Number(debt?.amount || 0) - repaid);
     $('#repaymentInfo').innerHTML = debt
-      ? `<strong>${esc(debt.direction === 'i-owe' ? 'Repaying debt to' : 'Receiving repayment from')} ${esc(debt.person)}</strong><small>Outstanding: ${money(remaining)}</small>`
+      ? `<strong>${esc(debt.direction === 'i-owe' ? `You are paying back ${debt.person}` : `You are collecting money from ${debt.person}`)}</strong><small>Outstanding: ${money(remaining)}</small>`
       : 'Debt record unavailable';
   }
 
@@ -406,7 +406,7 @@ export function renderForm() {
   $('#saveBtn').textContent = savingTransaction
     ? 'Saving...'
     : isRepayment
-      ? 'Record Repayment'
+      ? (state.items.find(item => item.id === repaymentDebtId)?.direction === 'i-owe' ? 'Record Payment' : 'Record Collection')
       : editing
         ? 'Update'
         : state.form.type === 'income'
