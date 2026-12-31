@@ -232,6 +232,56 @@ Deno.serve(async (request: Request) => {
       });
     }
 
+    if (action === "security_overview") {
+      const now = Date.now();
+      const since24h = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+      const since7d = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const since30d = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
+      const [recovery24h, recovery7d, recoveryUsed7d, recoveryRecent, deletions, limits] = await Promise.all([
+        admin.from("recovery_authorizations").select("id", { count: "exact", head: true }).gte("created_at", since24h),
+        admin.from("recovery_authorizations").select("id", { count: "exact", head: true }).gte("created_at", since7d),
+        admin.from("recovery_authorizations").select("id", { count: "exact", head: true }).not("used_at", "is", null).gte("used_at", since7d),
+        admin.from("recovery_authorizations").select("created_at, expires_at, used_at").gte("created_at", since30d).order("created_at", { ascending: false }).limit(100),
+        admin.from("account_deletion_tombstones").select("status, created_at, completed_at").gte("created_at", since30d).order("created_at", { ascending: false }).limit(100),
+        admin.from("recovery_request_limits").select("request_count, last_requested_at").gte("last_requested_at", since24h).limit(1000)
+      ]);
+      for (const result of [recovery24h, recovery7d, recoveryUsed7d, recoveryRecent, deletions, limits]) {
+        if (result.error) throw result.error;
+      }
+      const pendingDeletions = (deletions.data || []).filter(item => item.status === "pending").length;
+      const completedDeletions30d = (deletions.data || []).filter(item => item.status === "completed").length;
+      const rateLimitedAccounts = (limits.data || []).filter(item => Number(item.request_count) >= 3).length;
+      const events = [];
+      for (const item of recoveryRecent.data || []) {
+        events.push({
+          type: item.used_at ? "recovery_completed" : (new Date(item.expires_at).getTime() < now ? "recovery_expired" : "recovery_requested"),
+          created_at: item.used_at || item.created_at,
+          outcome: item.used_at ? "Completed" : (new Date(item.expires_at).getTime() < now ? "Expired unused" : "Awaiting redemption or expiry")
+        });
+      }
+      for (const item of deletions.data || []) {
+        events.push({
+          type: item.status === "completed" ? "account_deletion_completed" : "account_deletion_pending",
+          created_at: item.completed_at || item.created_at,
+          outcome: item.status === "completed" ? "Completed" : "Pending"
+        });
+      }
+      events.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      return json(200, {
+        ok: true,
+        metrics: {
+          recoveryRequests24h: recovery24h.count ?? 0,
+          recoveryRequests7d: recovery7d.count ?? 0,
+          recoveryCompleted7d: recoveryUsed7d.count ?? 0,
+          pendingAccountDeletions: pendingDeletions,
+          completedAccountDeletions30d: completedDeletions30d,
+          rateLimitedAccounts24h: rateLimitedAccounts
+        },
+        events: events.slice(0, 100),
+        measuredAt: new Date().toISOString()
+      });
+    }
+
     if (action === "user_account_analytics") {
       const now = Date.now();
       const since30d = new Date(now - 30 * 24 * 60 * 60 * 1000);
