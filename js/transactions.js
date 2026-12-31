@@ -110,43 +110,52 @@ export function showTab(tab) {
 
 /* ---------- summary calculations ---------- */
 
-function sums() {
-  const currentDate = today();
-  const currentMonth = currentDate.slice(0, 7);
-
-  let todayExpense = 0;
-  let monthExpense = 0;
-  let todayIncome = 0;
-  let monthIncome = 0;
+export function getCashflowEventsForDate(date) {
+  const events = [];
+  const add = (eventDate, type, amount, category, source) => {
+    const value = Number(amount);
+    if (typeof eventDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) return;
+    if (!Number.isFinite(value) || value <= 0) return;
+    events.push({ date: eventDate, type, amount: value, category: category || 'Other', source });
+  };
 
   for (const item of state.items) {
     if (item.deletedAt != null) continue;
-
-    if (item.type === 'expense') {
-      if (item.date === currentDate) {
-        todayExpense += item.amount;
-      }
-
-      if (item.date.startsWith(currentMonth)) {
-        monthExpense += item.amount;
-      }
-    } else if (item.type === 'income') {
-      if (item.date === currentDate) {
-        todayIncome += item.amount;
-      }
-
-      if (item.date.startsWith(currentMonth)) {
-        monthIncome += item.amount;
-      }
+    if (item.type === 'expense' || item.type === 'income') {
+      add(item.date, item.type, item.amount, item.cat, 'regular');
+      continue;
+    }
+    if (item.type !== 'debt') continue;
+    const repayments = Array.isArray(item.repayments) ? item.repayments : [];
+    if (item.direction === 'owed-to-me') {
+      add(item.date, 'expense', item.amount, item.cat, 'lent');
+      for (const payment of repayments) add(payment.date, 'income', payment.amount, item.cat, 'repayment-received');
+    } else if (item.direction === 'i-owe') {
+      for (const payment of repayments) add(payment.date, 'expense', payment.amount, item.cat, 'repayment-paid');
     }
   }
+  return date ? events.filter(event => event.date === date) : events;
+}
 
-  return {
-    te: todayExpense,
-    me: monthExpense,
-    ti: todayIncome,
-    mi: monthIncome
-  };
+function sums() {
+  const currentDate = today();
+  const currentMonth = currentDate.slice(0, 7);
+  const totals = { te: 0, me: 0, ti: 0, mi: 0, debtLentMonth: 0, debtPaidMonth: 0, debtReceivedMonth: 0 };
+  for (const event of getCashflowEventsForDate()) {
+    const isToday = event.date === currentDate;
+    const isThisMonth = event.date.startsWith(currentMonth);
+    if (event.type === 'expense') {
+      if (isToday) totals.te += event.amount;
+      if (isThisMonth) totals.me += event.amount;
+    } else {
+      if (isToday) totals.ti += event.amount;
+      if (isThisMonth) totals.mi += event.amount;
+    }
+    if (isThisMonth && event.source === 'lent') totals.debtLentMonth += event.amount;
+    if (isThisMonth && event.source === 'repayment-paid') totals.debtPaidMonth += event.amount;
+    if (isThisMonth && event.source === 'repayment-received') totals.debtReceivedMonth += event.amount;
+  }
+  return totals;
 }
 
 export function sumHTML(full) {
@@ -200,7 +209,16 @@ export function sumHTML(full) {
           <strong class="${net < 0 ? 'r' : 'g'}">${net < 0 ? '−' : ''}${money(Math.abs(net))}</strong>
           <small>Monthly income minus monthly expenses</small>
         </div>
-      </div>
+      </div
+      <section class="debt-cashflow" aria-label="Debt cash flow this month">
+        <strong>Debt cash flow this month</strong>
+        <div class="debt-cashflow-grid">
+          <div><small>Money lent · expense</small><b class="amount-expense">${money(summary.debtLentMonth)}</b></div>
+          <div><small>Repayments paid · expense</small><b class="amount-expense">${money(summary.debtPaidMonth)}</b></div>
+          <div><small>Repayments received · income</small><b class="amount-income">${money(summary.debtReceivedMonth)}</b></div>
+        </div>
+        <small class="debt-cashflow-note">Borrowed principal is not counted as income. Debt activity is included in the totals above.</small>
+      </section>`;
     </section>
   `;
 }
