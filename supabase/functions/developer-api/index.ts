@@ -234,36 +234,78 @@ Deno.serve(async (request: Request) => {
 
     if (action === "security_overview") {
       const now = Date.now();
-      const since24h = new Date(now - 24 * 60 * 60 * 1000).toISOString();
-      const since7d = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const since30d = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
-      const [recovery24h, recovery7d, recoveryUsed7d, recoveryRecent, deletions, limits] = await Promise.all([
+      const since24h = new Date(now - 86400000).toISOString();
+      const since7d = new Date(now - 7 * 86400000).toISOString();
+      const since30d = new Date(now - 30 * 86400000).toISOString();
+      const [recovery24h, recovery7d, recoveryUsed7d, recoveryRecent, deletions, limits, securityEvents] = await Promise.all([
         admin.from("recovery_authorizations").select("id", { count: "exact", head: true }).gte("created_at", since24h),
         admin.from("recovery_authorizations").select("id", { count: "exact", head: true }).gte("created_at", since7d),
         admin.from("recovery_authorizations").select("id", { count: "exact", head: true }).not("used_at", "is", null).gte("used_at", since7d),
         admin.from("recovery_authorizations").select("created_at, expires_at, used_at").gte("created_at", since30d).order("created_at", { ascending: false }).limit(100),
         admin.from("account_deletion_tombstones").select("status, created_at, completed_at").gte("created_at", since30d).order("created_at", { ascending: false }).limit(100),
-        admin.from("recovery_request_limits").select("request_count, last_requested_at").gte("last_requested_at", since24h).limit(1000)
+        admin.from("recovery_request_limits").select("request_count, last_requested_at").gte("last_requested_at", since24h).limit(1000),
+        admin.from("security_events").select("user_id, event_type, event_source, created_at").gte("created_at", since30d).order("created_at", { ascending: false }).limit(5000)
       ]);
-      for (const result of [recovery24h, recovery7d, recoveryUsed7d, recoveryRecent, deletions, limits]) {
+      for (const result of [recovery24h, recovery7d, recoveryUsed7d, recoveryRecent, deletions, limits, securityEvents]) {
         if (result.error) throw result.error;
       }
-      const pendingDeletions = (deletions.data || []).filter(item => item.status === "pending").length;
-      const completedDeletions30d = (deletions.data || []).filter(item => item.status === "completed").length;
+      const recoveryRows = recoveryRecent.data || [];
+      const deletionRows = deletions.data || [];
+      const securityRows = securityEvents.data || [];
+      const count = (type, since) => securityRows.filter(item => item.event_type === type && item.created_at >= since).length;
+      const failedSignIns24h = count("cloud_sign_in_failed", since24h);
+      const failedPins24h = count("pin_failed", since24h);
+      const biometricFailures24h = count("biometric_failed", since24h);
+      const resetRequests30d = count("password_reset_requested", since30d);
+      const resetCompletions30d = count("password_reset_completed", since30d);
+      const passwordChanges30d = count("cloud_password_changed", since30d);
+      const lockouts30d = count("pin_lockout_started", since30d);
+      const failedByAccount = new Map();
+      for (const item of securityRows.filter(item => item.event_type === "cloud_sign_in_failed" && item.created_at >= since24h)) {
+        failedByAccount.set(item.user_id, (failedByAccount.get(item.user_id) || 0) + 1);
+      }
+      const repeatedSignInFailures = [...failedByAccount.values()].filter(value => value >= 5).length;
+      const pendingDeletions = deletionRows.filter(item => item.status === "pending").length;
+      const completedDeletions30d = deletionRows.filter(item => item.status === "completed").length;
       const rateLimitedAccounts = (limits.data || []).filter(item => Number(item.request_count) >= 3).length;
       const events = [];
-      for (const item of recoveryRecent.data || []) {
+      for (const item of recoveryRows) {
+        const expired = new Date(item.expires_at).getTime() < now;
         events.push({
-          type: item.used_at ? "recovery_completed" : (new Date(item.expires_at).getTime() < now ? "recovery_expired" : "recovery_requested"),
+          type: item.used_at ? "recovery_completed" : (expired ? "recovery_expired" : "recovery_requested"),
           created_at: item.used_at || item.created_at,
-          outcome: item.used_at ? "Completed" : (new Date(item.expires_at).getTime() < now ? "Expired unused" : "Awaiting redemption or expiry")
+          outcome: item.used_at ? "Completed" : (expired ? "Expired unused" : "Awaiting redemption or expiry"),
+          severity: "normal"
         });
       }
-      for (const item of deletions.data || []) {
+      for (const item of deletionRows) {
         events.push({
           type: item.status === "completed" ? "account_deletion_completed" : "account_deletion_pending",
           created_at: item.completed_at || item.created_at,
-          outcome: item.status === "completed" ? "Completed" : "Pending"
+          outcome: item.status === "completed" ? "Completed" : "Pending",
+          severity: "normal"
+        });
+      }
+      const eventLabels: Record<string, string> = {
+        cloud_sign_in_failed: "Cloud sign-in failed",
+        cloud_sign_in_succeeded: "Cloud sign-in succeeded",
+        password_reset_requested: "Password reset requested",
+        password_reset_completed: "Password reset completed",
+        cloud_password_changed: "Cloud password changed",
+        pin_failed: "Device PIN failed",
+        pin_lockout_started: "Device PIN lockout started",
+        pin_unlocked: "Device PIN unlocked",
+        pin_reset_completed: "Device PIN reset completed",
+        biometric_failed: "Biometric authentication failed",
+        biometric_succeeded: "Biometric authentication succeeded"
+      };
+      for (const item of securityRows) {
+        events.push({
+          type: item.event_type,
+          label: eventLabels[item.event_type] || "Security event",
+          created_at: item.created_at,
+          outcome: item.event_type.endsWith("_failed") ? "Failed" : "Recorded",
+          severity: item.event_type.endsWith("_failed") || item.event_type === "pin_lockout_started" ? "warning" : "normal"
         });
       }
       events.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
@@ -275,9 +317,18 @@ Deno.serve(async (request: Request) => {
           recoveryCompleted7d: recoveryUsed7d.count ?? 0,
           pendingAccountDeletions: pendingDeletions,
           completedAccountDeletions30d: completedDeletions30d,
-          rateLimitedAccounts24h: rateLimitedAccounts
+          rateLimitedAccounts24h: rateLimitedAccounts,
+          failedSignIns24h,
+          repeatedSignInFailures24h: repeatedSignInFailures,
+          passwordResetRequests30d: resetRequests30d,
+          passwordResetCompletions30d: resetCompletions30d,
+          passwordChanges30d,
+          pinFailures24h: failedPins24h,
+          pinLockouts30d: lockouts30d,
+          biometricFailures24h,
+          securityEvents30d: securityRows.length
         },
-        events: events.slice(0, 100),
+        events: events.slice(0, 150),
         measuredAt: new Date().toISOString()
       });
     }
