@@ -71,10 +71,42 @@ async function deleteAccount(request: Request) {
     .upsert({ user_id: user.id, status: "pending", completed_at: null });
   if (markerError) throw new Error("Could not prepare account deletion safely.");
 
+  // Remove immutable archive objects before deleting archive metadata or
+  // the Auth identity. Never complete deletion while any owned object remains.
+  const archivePrefix = user.id;
+  const archivePaths: string[] = [];
+  for (let offset = 0; ; offset += 100) {
+    const { data, error } = await admin.storage.from("expense-archives").list(archivePrefix, {
+      limit: 100,
+      offset,
+      sortBy: { column: "name", order: "asc" }
+    });
+    if (error) {
+      console.error("Archive object listing failed:", error.message);
+      throw new Error("Cloud archives could not be enumerated. Your account remains available; retry later.");
+    }
+    const entries = data || [];
+    archivePaths.push(...entries
+      .filter(entry => entry.name && entry.id)
+      .map(entry => `${archivePrefix}/${entry.name}`));
+    if (entries.length < 100) break;
+  }
+
+  for (let offset = 0; offset < archivePaths.length; offset += 100) {
+    const { error } = await admin.storage.from("expense-archives")
+      .remove(archivePaths.slice(offset, offset + 100));
+    if (error) {
+      console.error("Archive object deletion failed:", error.message);
+      throw new Error("Cloud archives could not be fully removed. Your account remains available; retry later.");
+    }
+  }
+
   // Remove user-owned application data explicitly. These operations are
   // idempotent; the Auth user is not removed unless every cleanup succeeds.
   const tables = [
     "encrypted_records",
+    "archive_retired_records",
+    "archive_manifests",
     "key_envelopes",
     "account_profiles",
     "recovery_authorizations",
