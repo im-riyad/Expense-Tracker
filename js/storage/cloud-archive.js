@@ -602,6 +602,16 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
   }
 
   if (recovered.length) await bulkPut(STORES.TRANSACTIONS, recovered);
+  for (const manifest of manifests) {
+    await put(STORES.METADATA, {
+      key: `archive-month:${cloudUserId}:${String(manifest.period).slice(0, 7)}`,
+      cloudUserId,
+      period: manifest.period,
+      archiveId: manifest.id,
+      status: 'committed',
+      sha256: manifest.sha256
+    });
+  }
   for (const marker of hydrationMarkers) await put(STORES.METADATA, marker);
   return recovered.length;
 }
