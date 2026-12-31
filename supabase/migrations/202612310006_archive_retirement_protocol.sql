@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS public.archive_retired_records (
   source_created_at timestamptz NOT NULL,
   source_updated_at timestamptz NOT NULL,
   source_server_updated_at timestamptz NOT NULL,
-  source_ciphertext_sha256 text NOT NULL CHECK (source_ciphertext_sha256 ~ '^[0-9a-f]{64} timestamptz NOT NULL DEFAULT clock_timestamp(),
+  source_ciphertext_sha256 text NOT NULL CHECK (source_ciphertext_sha256 ~ '^[0-9a-f]{64}$'),
   PRIMARY KEY (user_id, record_id)
 );
 
