@@ -11,7 +11,8 @@ import {
   get,
   getAllByIndex,
   add,
-  put
+  put,
+  bulkPut
 } from './repositories.js';
 
 import {
@@ -410,6 +411,11 @@ export async function initializeTransactionStore(cloudUserId) {
       'Transaction migration is incomplete or belongs to another local account.'
     );
   }
+
+  // A newly recovered device downloads committed archives into local
+  // encrypted storage. This never rehydrates retired payloads in PostgreSQL.
+  const { restoreCommittedArchivesLocally } = await import('./cloud-archive.js');
+  await restoreCommittedArchivesLocally(cloudUserId, userId);
 
   const records = await getAllByIndex(
     STORE,
