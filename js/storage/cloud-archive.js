@@ -429,7 +429,7 @@ export function archiveCompletedMonthsAutomatically(cloudUserId) {
       .map(row => row.transaction_month)
       .filter(period =>
         typeof period === 'string' &&
-        /^\\d{4}-(0[1-9]|1[0-2])-01$/.test(period) &&
+        /^\d{4}-(0[1-9]|1[0-2])-01$/.test(period) &&
         period.slice(0, 7) < currentMonth
       )
       .map(period => period.slice(0, 7))
