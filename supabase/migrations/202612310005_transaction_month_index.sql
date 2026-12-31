@@ -221,7 +221,8 @@ $$;
 
 -- Cached clients using v2 cannot write rows without the month index. They must
 -- update before normal synchronization can continue; no data is deleted here.
-REVOKE ALL ON FUNCTION public.sync_encrypted_records_v2(jsonb) FROM PUBLIC, anon, authenticated;
+-- Keep v2 available for older clients during migration. Any rows they write
+-- remain unindexed and block archival until a current client backfills them.
 REVOKE ALL ON FUNCTION public.sync_encrypted_records_v3(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.sync_encrypted_records_v3(jsonb) TO authenticated;
 
