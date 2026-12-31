@@ -555,11 +555,14 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
       if (!isInMonth(financial?.date, month)) {
         throw new Error(`An archived transaction has an incorrect date for ${month}. Recovery stopped safely.`);
       }
+      const createdAt = Date.parse(row.created_at) || Date.now();
+      const updatedAt = Date.parse(row.updated_at) || createdAt;
+      const deletedAt = row.deleted_at == null ? null : (Date.parse(row.deleted_at) || null);
       recovered.push({
         id: row.record_id, userId: localUserId, cryptoUserId: cloudUserId,
-        ts: Date.parse(row.created_at) || Date.now(),
-        createdAt: row.created_at, updatedAt: row.updated_at,
-        deletedAt: row.deleted_at ?? null, revision: Number(row.revision),
+        ts: createdAt,
+        createdAt, updatedAt, deletedAt,
+        revision: Number(row.revision),
         serverRevision: Number(row.server_revision),
         serverUpdatedAt: Date.parse(row.server_updated_at) || 0,
         syncPending: false, syncConflict: null, encrypted: true,
