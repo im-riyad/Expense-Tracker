@@ -11,8 +11,7 @@ import {
   get,
   getAllByIndex,
   add,
-  put,
-  bulkPut
+  put
 } from './repositories.js';
 
 import {
