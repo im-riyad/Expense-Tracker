@@ -463,7 +463,8 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
   }
 
   const existing = await getAllByIndex(STORES.TRANSACTIONS, 'userId', localUserId);
-  const existingIds = new Set(existing.map(row => row.id));
+  const existingById = new Map(existing.map(row => [row.id, row]));
+  const existingIds = new Set(existingById.keys());
   const key = getActiveDataKey();
   const recovered = [];
   const hydrationMarkers = [];
@@ -533,7 +534,16 @@ export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) 
           Number(row.server_revision) !== Number(source.serverRevision)) {
         throw new Error(`Archived transaction revisions for ${month} do not match the snapshot.`);
       }
-      if (existingIds.has(row.record_id)) continue;
+      if (existingIds.has(row.record_id)) {
+        const local = existingById.get(row.record_id);
+        if (Number(local.revision) !== Number(row.revision) ||
+            Number(local.serverRevision) !== Number(row.server_revision) ||
+            local.cryptoUserId !== cloudUserId || local.encrypted !== true ||
+            local.encryptionVersion !== 1) {
+          throw new Error(`A local transaction conflicts with archived history for ${month}. No local data was overwritten.`);
+        }
+        continue;
+      }
       const encryptedPayload = JSON.parse(row.ciphertext);
       if (encryptedPayload?.algorithm !== 'AES-256-GCM' || encryptedPayload.iv !== row.nonce) {
         throw new Error(`Archived transaction encryption metadata for ${month} is invalid.`);
