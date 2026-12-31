@@ -22,7 +22,7 @@ import { recordProductAnalytics } from './monitoring.js';
 let getSummaryHTML = () => '';
 let editTransaction = () => {};
 let startDebtRepayment = () => {};
-let resolveConflict = async () => {};
+let resolveConflict = async () => {};\nlet getCashflowEventsForDate = () => [];
 
 const DEFAULT_HISTORY_FILTERS = { search: '', type: 'all', category: 'all', from: '', to: '' };
 let historyFilters = { ...DEFAULT_HISTORY_FILTERS };
@@ -79,12 +79,14 @@ export function configureHistory({
   sumHTML,
   startEdit,
   startRepayment,
-  onResolveConflict
+  onResolveConflict,
+  getCashflowEvents
 }) {
   getSummaryHTML = sumHTML;
   editTransaction = startEdit;
   startDebtRepayment = startRepayment;
   resolveConflict = onResolveConflict;
+  getCashflowEventsForDate = getCashflowEvents;
 }
 
 /* ---------- date labels ---------- */
@@ -143,21 +145,17 @@ export function renderHist() {
     html += `<section class="debt-summary"><div><small>I owe</small><strong>${money(owedByMe)}</strong></div><div><small>Owed to me</small><strong>${money(owedToMe)}</strong></div></section>`;
   }
 
-  const todayExpenses = state.items.filter(item =>
-    item.deletedAt == null
-    && item.type === 'expense'
-    && item.date === today()
-  );
+  const todayExpenses = getCashflowEventsForDate(today()).filter(event => event.type === 'expense');
 
   const categoryRows = CATS.map(([category, icon]) => {
-    const matching = todayExpenses.filter(item => item.cat === category);
-    const total = matching.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const matching = todayExpenses.filter(event => event.category === category);
+    const total = matching.reduce((sum, event) => sum + event.amount, 0);
 
     return `
       <div class="category-breakdown-item">
         <span class="category-breakdown-icon">${icon}</span>
         <span class="category-breakdown-name">${esc(category)}</span>
-        <span class="category-breakdown-count">${matching.length} ${matching.length === 1 ? 'transaction' : 'transactions'}</span>
+        <span class="category-breakdown-count">${matching.length} ${matching.length === 1 ? 'activity' : 'activities'}</span>
         <strong class="amount-expense">${money(total)}</strong>
       </div>
     `;
@@ -167,7 +165,7 @@ export function renderHist() {
     <section class="category-breakdown">
       <div class="category-breakdown-heading">
         <strong>Today's expenses by category</strong>
-        <small>Transaction count and total spent today</small>
+        <small>Includes regular spending, money lent and debt repayments paid</small>
       </div>
       <div class="category-breakdown-list">${categoryRows}</div>
     </section>
