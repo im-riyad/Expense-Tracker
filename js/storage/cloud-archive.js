@@ -4,7 +4,7 @@ import { getSupabaseClient } from '../supabase.js';
 import { decryptData, encryptData } from '../crypto.js';
 import { getActiveDataKey } from '../key-manager.js';
 import { getLocalUserId } from './transaction-store.js';
-import { getAllByIndex } from './repositories.js';
+import { getAllByIndex, bulkPut } from './repositories.js';
 import { STORES } from './database.js';
 
 const BUCKET = 'expense-archives';
@@ -434,4 +434,119 @@ export async function restoreArchivedMonth(cloudUserId, month) {
   const { syncTransactions } = await import('./cloud-sync.js');
   await syncTransactions(cloudUserId);
   return true;
+}
+
+
+/**
+ * Downloads committed archives to a newly recovered device without restoring
+ * their ciphertext to the active PostgreSQL transaction table. Existing local
+ * records are never overwritten by this bootstrap path.
+ */
+export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) {
+  if (!cloudUserId || !localUserId) throw new Error('Verified account identities are required for archive recovery.');
+  const client = getSupabaseClient();
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError || authData.user?.id !== cloudUserId || !authData.user.email_confirmed_at) {
+    throw new Error('The verified cloud account could not be confirmed for archive recovery.');
+  }
+
+  const manifests = [];
+  for (let offset = 0; ; offset += 100) {
+    const { data, error } = await client.from('archive_manifests')
+      .select('id,period,object_path,object_bytes,sha256,record_count,status')
+      .eq('user_id', cloudUserId).eq('status', 'committed')
+      .order('period', { ascending: true }).range(offset, offset + 99);
+    if (error) throw new Error('The committed archive catalogue could not be loaded. Local recovery stopped safely.');
+    manifests.push(...(data || []));
+    if (!data || data.length < 100) break;
+    if (manifests.length > 1200) throw new Error('The archive catalogue exceeds the supported recovery limit.');
+  }
+
+  const existing = await getAllByIndex(STORES.TRANSACTIONS, 'userId', localUserId);
+  const existingIds = new Set(existing.map(row => row.id));
+  const key = getActiveDataKey();
+  const recovered = [];
+  const seenArchiveIds = new Set();
+
+  for (const manifest of manifests) {
+    const month = typeof manifest.period === 'string' ? manifest.period.slice(0, 7) : '';
+    if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month) || manifest.period !== `${month}-01` ||
+        manifest.object_path !== `${cloudUserId}/${manifest.id}.etarchive` ||
+        !Number.isSafeInteger(Number(manifest.record_count)) || Number(manifest.record_count) < 1 ||
+        Number(manifest.record_count) > MAX_ARCHIVE_RECORDS || seenArchiveIds.has(manifest.id)) {
+      throw new Error('A committed archive manifest is invalid. Local recovery stopped without overwriting data.');
+    }
+    seenArchiveIds.add(manifest.id);
+
+    const { data: blob, error: downloadError } = await client.storage.from(BUCKET).download(manifest.object_path);
+    if (downloadError || !blob) throw new Error(`Could not download archived history for ${month}. Reconnect and retry recovery.`);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (bytes.byteLength !== Number(manifest.object_bytes) || await sha256(bytes) !== manifest.sha256) {
+      throw new Error(`Archived history for ${month} failed its integrity check. No local records were changed.`);
+    }
+
+    const container = JSON.parse(decoder.decode(bytes));
+    if (container.magic !== 'ETARCHIVE' || container.container_version !== CONTAINER_VERSION ||
+        container.payload_schema_version !== PAYLOAD_SCHEMA_VERSION || container.aad_version !== AAD_VERSION ||
+        container.archive_id !== manifest.id || container.period !== month ||
+        container.compression !== 'gzip' || container.encryption !== 'AES-256-GCM') {
+      throw new Error(`Archived history for ${month} has an unsupported format. Recovery stopped safely.`);
+    }
+    const decryptedText = await decryptData({
+      version: 2, algorithm: 'AES-256-GCM', iv: container.nonce,
+      ciphertext: container.ciphertext, aad: null
+    }, key, false, archiveAAD(cloudUserId, manifest.id, month));
+    const compressed = Uint8Array.from(JSON.parse(decryptedText));
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const payload = JSON.parse(decoder.decode(await new Response(stream).arrayBuffer()));
+
+    if (payload.format !== 'ETARCHIVE' || payload.account_id !== cloudUserId ||
+        payload.archive_id !== manifest.id || payload.period !== month ||
+        payload.record_count !== Number(manifest.record_count) ||
+        !Array.isArray(payload.records) || payload.records.length !== Number(manifest.record_count) ||
+        !Array.isArray(payload.snapshot) || payload.snapshot.length !== payload.records.length) {
+      throw new Error(`Archived history for ${month} is incomplete. Recovery stopped safely.`);
+    }
+    const snapshot = new Map(payload.snapshot.map(item => [item.id, item]));
+    if (snapshot.size !== payload.records.length) throw new Error(`Archived history for ${month} contains duplicate IDs.`);
+
+    for (const row of payload.records) {
+      if (!row || row.user_id !== cloudUserId || row.transaction_month !== manifest.period ||
+          typeof row.record_id !== 'string' || !row.record_id || existingIds.has(row.record_id) ||
+          !Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < 1 ||
+          !Number.isSafeInteger(Number(row.server_revision)) || Number(row.server_revision) < 1 ||
+          row.format_version !== 1 || typeof row.ciphertext !== 'string' || typeof row.nonce !== 'string') {
+        if (existingIds.has(row?.record_id)) continue;
+        throw new Error(`An archived transaction in ${month} has invalid metadata. Recovery stopped safely.`);
+      }
+      const source = snapshot.get(row.record_id);
+      if (!source || Number(row.revision) !== Number(source.revision) ||
+          Number(row.server_revision) !== Number(source.serverRevision)) {
+        throw new Error(`Archived transaction revisions for ${month} do not match the snapshot.`);
+      }
+      const encryptedPayload = JSON.parse(row.ciphertext);
+      if (encryptedPayload?.algorithm !== 'AES-256-GCM' || encryptedPayload.iv !== row.nonce) {
+        throw new Error(`Archived transaction encryption metadata for ${month} is invalid.`);
+      }
+      const financial = await decryptData(encryptedPayload, key, true,
+        `ExpenseTracker:transaction:v1:${cloudUserId}:${row.record_id}`);
+      if (!isInMonth(financial?.date, month)) {
+        throw new Error(`An archived transaction has an incorrect date for ${month}. Recovery stopped safely.`);
+      }
+      recovered.push({
+        id: row.record_id, userId: localUserId, cryptoUserId: cloudUserId,
+        ts: Date.parse(row.created_at) || Date.now(),
+        createdAt: row.created_at, updatedAt: row.updated_at,
+        deletedAt: row.deleted_at ?? null, revision: Number(row.revision),
+        serverRevision: Number(row.server_revision),
+        serverUpdatedAt: Date.parse(row.server_updated_at) || 0,
+        syncPending: false, syncConflict: null, encrypted: true,
+        encryptionVersion: 1, payload: encryptedPayload
+      });
+      existingIds.add(row.record_id);
+    }
+  }
+
+  if (recovered.length) await bulkPut(STORES.TRANSACTIONS, recovered);
+  return recovered.length;
 }
