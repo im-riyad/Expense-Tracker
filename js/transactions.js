@@ -158,12 +158,12 @@ export function sumHTML(full) {
       <div class="sum">
         <div>
           <small>Spent today</small>
-          <b>${money(summary.te)}</b>
+          <b class="amount-expense">${money(summary.te)}</b>
         </div>
 
         <div>
           <small>Spent this month</small>
-          <b>${money(summary.me)}</b>
+          <b class="amount-expense">${money(summary.me)}</b>
         </div>
       </div>
     `;
@@ -181,19 +181,19 @@ export function sumHTML(full) {
       <div class="history-metrics">
         <div class="history-metric">
           <small>Spent today</small>
-          <strong>${money(summary.te)}</strong>
+          <strong class="amount-expense">${money(summary.te)}</strong>
         </div>
         <div class="history-metric">
           <small>Spent this month</small>
-          <strong>${money(summary.me)}</strong>
+          <strong class="amount-expense">${money(summary.me)}</strong>
         </div>
         <div class="history-metric">
           <small>Income today</small>
-          <strong class="g">${money(summary.ti)}</strong>
+          <strong class="amount-income">${money(summary.ti)}</strong>
         </div>
         <div class="history-metric">
           <small>Income this month</small>
-          <strong class="g">${money(summary.mi)}</strong>
+          <strong class="amount-income">${money(summary.mi)}</strong>
         </div>
         <div class="history-metric net-metric">
           <small>Net this month</small>
