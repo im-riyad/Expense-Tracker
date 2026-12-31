@@ -1,0 +1,287 @@
+'use strict';
+
+import { getSupabaseClient } from '../supabase.js';
+import { decryptData, encryptData } from '../crypto.js';
+import { getActiveDataKey } from '../key-manager.js';
+import { getLocalUserId } from './transaction-store.js';
+import { getAllByIndex } from './repositories.js';
+import { STORES } from './database.js';
+
+const BUCKET = 'expense-archives';
+const CONTAINER_VERSION = 1;
+const PAYLOAD_SCHEMA_VERSION = 1;
+const AAD_VERSION = 1;
+const MAX_ARCHIVE_RECORDS = 5000;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function monthBounds(month) {
+  if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    throw new Error('Choose a valid archive month.');
+  }
+  const [year, monthNumber] = month.split('-').map(Number);
+  const start = `${month}-01`;
+  const next = new Date(Date.UTC(year, monthNumber, 1));
+  const end = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-01`;
+  return { start, end };
+}
+
+function archiveAAD(userId, archiveId, month) {
+  return `ExpenseTracker:archive:v1:${userId}:${archiveId}:${month}:container-1:aad-1`;
+}
+
+function hex(bytes) {
+  return Array.from(new Uint8Array(bytes))
+    .map(value => value.toString(16).padStart(2, '0')).join('');
+}
+
+async function sha256(bytes) {
+  return hex(await crypto.subtle.digest('SHA-256', bytes));
+}
+
+async function fetchAllCloudRows(client, cloudUserId) {
+  const rows = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await client.from('encrypted_records')
+      .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at,server_revision,server_updated_at')
+      .eq('user_id', cloudUserId)
+      .order('record_id', { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) throw new Error(error.message);
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+    if (rows.length > 100000) throw new Error('The account has too many records for a safe archive operation.');
+  }
+  return rows;
+}
+
+function validateCloudRow(row, cloudUserId) {
+  if (row.user_id !== cloudUserId || typeof row.record_id !== 'string' ||
+      !row.record_id || row.format_version !== 1 ||
+      !Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < 1 ||
+      !Number.isSafeInteger(Number(row.server_revision)) || Number(row.server_revision) < 1 ||
+      typeof row.ciphertext !== 'string' || typeof row.nonce !== 'string') {
+    throw new Error('A cloud transaction has invalid metadata. Archive creation stopped safely.');
+  }
+  let payload;
+  try { payload = JSON.parse(row.ciphertext); }
+  catch { throw new Error('A cloud transaction has invalid encrypted data.'); }
+  if (payload?.algorithm !== 'AES-256-GCM' || ![1, 2].includes(payload.version) ||
+      payload.iv !== row.nonce || typeof payload.ciphertext !== 'string') {
+    throw new Error('A cloud transaction uses an unsupported encrypted format.');
+  }
+  return payload;
+}
+
+function isInMonth(date, month) {
+  return typeof date === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(date) &&
+    date.slice(0, 7) === month;
+}
+
+async function invokeLifecycle(client, body) {
+  const { data, error } = await client.functions.invoke('archive-manager', { body });
+  if (error) throw new Error(error.message || 'Archive service request failed.');
+  if (!data?.ok) throw new Error(data?.error || 'Archive service rejected the request.');
+  return data;
+}
+
+/**
+ * Creates and verifies an immutable encrypted monthly archive.
+ * This deliberately does not retire, delete, or modify active transaction rows.
+ */
+export async function createMonthlyArchive(cloudUserId, month) {
+  if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
+    throw new Error('A verified cloud account is required.');
+  }
+  const { start, end } = monthBounds(month);
+  const client = getSupabaseClient();
+  const auth = await client.auth.getUser();
+  if (auth.error || auth.data.user?.id !== cloudUserId || !auth.data.user.email_confirmed_at) {
+    throw new Error('A verified sign-in for this cloud account is required.');
+  }
+
+  const localUserId = await getLocalUserId();
+  const localRows = await getAllByIndex(STORES.TRANSACTIONS, 'userId', localUserId);
+  const localById = new Map(localRows.map(row => [row.id, row]));
+  const cloudRows = await fetchAllCloudRows(client, cloudUserId);
+  const key = getActiveDataKey();
+  const selected = [];
+
+  for (const row of cloudRows) {
+    const payload = validateCloudRow(row, cloudUserId);
+    const financial = await decryptData(
+      payload,
+      key,
+      true,
+      `ExpenseTracker:transaction:v1:${cloudUserId}:${row.record_id}`
+    );
+    if (!financial || typeof financial !== 'object' || Array.isArray(financial)) {
+      throw new Error('A cloud transaction could not be authenticated.');
+    }
+    if (!isInMonth(financial.date, month)) continue;
+
+    const local = localById.get(row.record_id);
+    if (!local || local.syncPending === true || local.syncConflict ||
+        Number(local.serverRevision) !== Number(row.server_revision) ||
+        Number(local.revision) !== Number(row.revision)) {
+      throw new Error('This month has unsynchronized or conflicting transactions. Complete synchronization before archiving.');
+    }
+    if (!['expense', 'income', 'debt'].includes(financial.type)) {
+      throw new Error('A transaction in this month has an unsupported type.');
+    }
+
+    selected.push({
+      source: row,
+      financial,
+      snapshot: {
+        id: row.record_id,
+        revision: Number(row.revision),
+        serverRevision: Number(row.server_revision)
+      }
+    });
+  }
+
+  if (selected.length === 0) throw new Error('There are no cloud transactions in this month to archive.');
+  if (selected.length > MAX_ARCHIVE_RECORDS) {
+    throw new Error('This month exceeds the current safe archive size limit.');
+  }
+
+  // Keep the current calendar month active. Older months only.
+  const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  if (month >= currentMonth) throw new Error('Only completed previous months can be archived.');
+
+  const records = selected.map(item => item.source);
+  const expenseCount = selected.filter(item => item.financial.type === 'expense').length;
+  const incomeCount = selected.filter(item => item.financial.type === 'income').length;
+  const debtCount = selected.filter(item => item.financial.type === 'debt').length;
+  const tombstoneCount = selected.filter(item => item.source.deleted_at != null).length;
+  const snapshot = selected.map(item => item.snapshot).sort((a, b) => a.id.localeCompare(b.id));
+  const snapshotDigest = await sha256(encoder.encode(JSON.stringify(snapshot)));
+
+  const archiveId = crypto.randomUUID();
+  const payload = {
+    format: 'ETARCHIVE',
+    payload_schema_version: PAYLOAD_SCHEMA_VERSION,
+    account_id: cloudUserId,
+    archive_id: archiveId,
+    period: month,
+    period_start: start,
+    period_end_exclusive: end,
+    created_at: new Date().toISOString(),
+    record_count: records.length,
+    records,
+    snapshot
+  };
+
+  const plaintext = encoder.encode(JSON.stringify(payload));
+  const compressedStream = new Blob([plaintext]).stream().pipeThrough(new CompressionStream('gzip'));
+  const compressed = new Uint8Array(await new Response(compressedStream).arrayBuffer());
+  const encrypted = await encryptData(
+    Array.from(compressed),
+    key,
+    archiveAAD(cloudUserId, archiveId, month)
+  );
+
+  const container = {
+    magic: 'ETARCHIVE',
+    container_version: CONTAINER_VERSION,
+    payload_schema_version: PAYLOAD_SCHEMA_VERSION,
+    aad_version: AAD_VERSION,
+    compression: 'gzip',
+    encryption: 'AES-256-GCM',
+    archive_id: archiveId,
+    period: month,
+    nonce: encrypted.iv,
+    ciphertext: encrypted.ciphertext
+  };
+  const objectBytes = encoder.encode(JSON.stringify(container));
+  const objectDigest = await sha256(objectBytes);
+
+  await invokeLifecycle(client, {
+    action: 'prepare',
+    archiveId,
+    period: month,
+    recordCount: records.length,
+    expenseCount,
+    incomeCount,
+    debtCount,
+    tombstoneCount,
+    plaintextBytes: plaintext.byteLength,
+    compressedBytes: compressed.byteLength,
+    records: snapshot
+  });
+
+  const objectPath = `${cloudUserId}/${archiveId}.etarchive`;
+  const { error: uploadError } = await client.storage.from(BUCKET).upload(
+    objectPath,
+    new Blob([objectBytes], { type: 'application/octet-stream' }),
+    { contentType: 'application/octet-stream', upsert: false }
+  );
+  if (uploadError) throw new Error('The encrypted archive upload failed. Active transactions remain unchanged.');
+
+  await invokeLifecycle(client, {
+    action: 'uploaded',
+    archiveId,
+    sha256: objectDigest,
+    objectBytes: objectBytes.byteLength
+  });
+
+  // Read the object back from Storage, then verify checksum, AES-GCM tag,
+  // archive identity, decompression, payload schema and complete snapshot.
+  const { data: downloaded, error: downloadError } = await client.storage.from(BUCKET).download(objectPath);
+  if (downloadError || !downloaded) throw new Error('The uploaded archive could not be read back for verification.');
+  const readBack = new Uint8Array(await downloaded.arrayBuffer());
+  if (await sha256(readBack) !== objectDigest) throw new Error('Archive read-back checksum verification failed.');
+
+  const decodedContainer = JSON.parse(decoder.decode(readBack));
+  if (decodedContainer.magic !== 'ETARCHIVE' || decodedContainer.container_version !== CONTAINER_VERSION ||
+      decodedContainer.payload_schema_version !== PAYLOAD_SCHEMA_VERSION ||
+      decodedContainer.aad_version !== AAD_VERSION || decodedContainer.archive_id !== archiveId ||
+      decodedContainer.period !== month || decodedContainer.compression !== 'gzip' ||
+      decodedContainer.encryption !== 'AES-256-GCM') {
+    throw new Error('Archive container metadata verification failed.');
+  }
+
+  const decryptedBytes = await decryptData({
+    version: 2,
+    algorithm: 'AES-256-GCM',
+    iv: decodedContainer.nonce,
+    ciphertext: decodedContainer.ciphertext,
+    aad: null
+  }, key, false, archiveAAD(cloudUserId, archiveId, month));
+  const compressedBytes = Uint8Array.from(JSON.parse(decryptedBytes));
+  const decompressedStream = new Blob([compressedBytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const restoredPlaintext = await new Response(decompressedStream).arrayBuffer();
+  const restored = JSON.parse(decoder.decode(restoredPlaintext));
+
+  if (restored.format !== 'ETARCHIVE' || restored.account_id !== cloudUserId ||
+      restored.archive_id !== archiveId || restored.period !== month ||
+      restored.record_count !== records.length || !Array.isArray(restored.records) ||
+      restored.records.length !== records.length ||
+      JSON.stringify(restored.snapshot) !== JSON.stringify(snapshot) ||
+      await sha256(encoder.encode(JSON.stringify(restored.snapshot))) !== snapshotDigest) {
+    throw new Error('Decrypted archive payload verification failed.');
+  }
+
+  await invokeLifecycle(client, {
+    action: 'verified',
+    archiveId,
+    verification: {
+      authenticated: true,
+      schemaValid: true,
+      snapshotMatched: true
+    }
+  });
+
+  return {
+    archiveId,
+    period: month,
+    recordCount: records.length,
+    objectBytes: objectBytes.byteLength,
+    sha256: objectDigest,
+    status: 'verified'
+  };
+}
