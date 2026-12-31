@@ -1,0 +1,202 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const APP_ORIGIN = "https://im-riyad.github.io";
+const BUCKET = "expense-archives";
+
+const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false }
+});
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": APP_ORIGIN,
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Vary": "Origin"
+};
+
+function json(status: number, body: Record<string, unknown>) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" }
+  });
+}
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function isMonth(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return false;
+  const [year, month] = value.split("-").map(Number);
+  return year >= 2000 && year <= 9999 && month >= 1 && month <= 12;
+}
+
+function isCount(value: unknown): value is number {
+  return Number.isSafeInteger(value) && Number(value) >= 0;
+}
+
+function isDigest(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+
+async function authenticate(request: Request) {
+  const match = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
+  if (!match) return null;
+  const { data, error } = await admin.auth.getUser(match[1]);
+  if (error || !data.user || !data.user.email_confirmed_at) return null;
+  return data.user;
+}
+
+async function getManifest(userId: string, archiveId: string) {
+  const { data, error } = await admin
+    .from("archive_manifests")
+    .select("*")
+    .eq("id", archiveId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error("Archive metadata is temporarily unavailable.");
+  if (!data) throw new Error("Archive attempt was not found.");
+  return data;
+}
+
+async function prepare(userId: string, body: Record<string, unknown>) {
+  const { archiveId, period, recordCount, expenseCount, incomeCount, debtCount, tombstoneCount,
+    plaintextBytes, compressedBytes, snapshotDigest } = body;
+
+  if (!isUuid(archiveId) || !isMonth(period)) {
+    return json(400, { ok: false, error: "A valid archive ID and YYYY-MM period are required." });
+  }
+  if (![recordCount, expenseCount, incomeCount, debtCount, tombstoneCount, plaintextBytes, compressedBytes]
+    .every(isCount) || !isDigest(snapshotDigest)) {
+    return json(400, { ok: false, error: "Archive snapshot metadata is invalid." });
+  }
+  if (recordCount !== expenseCount + incomeCount + debtCount || tombstoneCount > recordCount) {
+    return json(400, { ok: false, error: "Archive record counts are inconsistent." });
+  }
+
+  const objectPath = `${userId}/${archiveId}.etarchive`;
+  const { data, error } = await admin.from("archive_manifests").insert({
+    id: archiveId,
+    user_id: userId,
+    period: `${period}-01`,
+    status: "preparing",
+    object_path: objectPath,
+    record_count: recordCount,
+    expense_count: expenseCount,
+    income_count: incomeCount,
+    debt_count: debtCount,
+    tombstone_count: tombstoneCount,
+    plaintext_bytes: plaintextBytes,
+    compressed_bytes: compressedBytes,
+    snapshot_digest: snapshotDigest
+  }).select("id, period, status, object_path, record_count, expense_count, income_count, debt_count, tombstone_count, created_at")
+    .single();
+
+  if (error || !data) {
+    if (error?.code === "23505") return json(409, { ok: false, error: "This archive attempt ID already exists." });
+    console.error("Archive manifest preparation failed:", error?.code);
+    return json(500, { ok: false, error: "Could not prepare the archive manifest." });
+  }
+  return json(200, { ok: true, manifest: data });
+}
+
+async function markUploaded(userId: string, body: Record<string, unknown>) {
+  const archiveId = body.archiveId;
+  const sha256 = body.sha256;
+  const objectBytes = body.objectBytes;
+  if (!isUuid(archiveId) || !isDigest(sha256) || !isCount(objectBytes) || objectBytes < 1) {
+    return json(400, { ok: false, error: "Archive upload metadata is invalid." });
+  }
+
+  const manifest = await getManifest(userId, archiveId);
+  if (manifest.status !== "preparing") {
+    return json(409, { ok: false, error: "Only a preparing archive can be marked uploaded." });
+  }
+  const expectedPath = `${userId}/${archiveId}.etarchive`;
+  if (manifest.object_path !== expectedPath) {
+    return json(409, { ok: false, error: "Archive object path does not match its manifest." });
+  }
+
+  const { data: blob, error: downloadError } = await admin.storage.from(BUCKET).download(expectedPath);
+  if (downloadError || !blob) {
+    return json(409, { ok: false, error: "The uploaded archive object could not be read back." });
+  }
+  const bytes = await blob.arrayBuffer();
+  if (bytes.byteLength !== objectBytes) {
+    return json(409, { ok: false, error: "Uploaded archive size does not match the manifest." });
+  }
+  const digestBuffer = await crypto.subtle.digest("SHA-256", bytes);
+  const actualDigest = Array.from(new Uint8Array(digestBuffer))
+    .map(byte => byte.toString(16).padStart(2, "0")).join("");
+  if (actualDigest !== sha256) {
+    return json(409, { ok: false, error: "Uploaded archive checksum verification failed." });
+  }
+
+  const now = new Date().toISOString();
+  const { data, error } = await admin.from("archive_manifests")
+    .update({ status: "uploaded", object_bytes: objectBytes, sha256, uploaded_at: now, updated_at: now })
+    .eq("id", archiveId).eq("user_id", userId).eq("status", "preparing")
+    .select("id, period, status, object_path, object_bytes, sha256, uploaded_at")
+    .maybeSingle();
+  if (error || !data) return json(409, { ok: false, error: "Archive upload state changed; refresh the archive catalogue." });
+  return json(200, { ok: true, manifest: data });
+}
+
+async function markVerified(userId: string, body: Record<string, unknown>) {
+  const archiveId = body.archiveId;
+  const verification = body.verification;
+  if (!isUuid(archiveId) || !verification || typeof verification !== "object" ||
+      (verification as Record<string, unknown>).authenticated !== true ||
+      (verification as Record<string, unknown>).schemaValid !== true ||
+      (verification as Record<string, unknown>).snapshotMatched !== true) {
+    return json(400, { ok: false, error: "Successful archive authentication and validation are required." });
+  }
+
+  const manifest = await getManifest(userId, archiveId);
+  if (manifest.status !== "uploaded") {
+    return json(409, { ok: false, error: "Only an uploaded archive can be marked verified." });
+  }
+
+  // The browser holds the account DEK, so it performs AES-GCM authentication
+  // and decrypted-payload validation. The server independently checked the
+  // exact uploaded object's size and SHA-256 in the preceding transition.
+  const now = new Date().toISOString();
+  const { data, error } = await admin.from("archive_manifests")
+    .update({ status: "verified", verified_at: now, updated_at: now, last_error_code: null })
+    .eq("id", archiveId).eq("user_id", userId).eq("status", "uploaded")
+    .select("id, period, status, object_path, object_bytes, sha256, record_count, verified_at")
+    .maybeSingle();
+  if (error || !data) return json(409, { ok: false, error: "Archive verification state changed; refresh the archive catalogue." });
+  return json(200, { ok: true, manifest: data });
+}
+
+Deno.serve(async (request: Request) => {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== APP_ORIGIN && origin !== "http://localhost:5500") {
+    return json(403, { ok: false, error: "Origin not allowed." });
+  }
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method !== "POST") return json(405, { ok: false, error: "Method not allowed." });
+
+  try {
+    const user = await authenticate(request);
+    if (!user) return json(401, { ok: false, error: "A verified cloud sign-in is required." });
+    const body = await request.json().catch(() => ({}));
+    switch (body?.action) {
+      case "prepare":
+        return await prepare(user.id, body);
+      case "uploaded":
+        return await markUploaded(user.id, body);
+      case "verified":
+        return await markVerified(user.id, body);
+      default:
+        return json(400, { ok: false, error: "Unsupported archive lifecycle action." });
+    }
+  } catch (error) {
+    console.error("Archive lifecycle request failed:", error instanceof Error ? error.message : "unknown");
+    return json(500, { ok: false, error: "Archive operation failed safely. No active transaction data was changed." });
+  }
+});
