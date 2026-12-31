@@ -2,6 +2,7 @@
 'use strict';
 
 import { getSupabaseClient } from './supabase.js';
+import { recordSecurityEvent } from './monitoring.js';
 
 /* ---------- helpers ---------- */
 
@@ -308,12 +309,17 @@ export async function signIn({ email, password }) {
   requireValue(normalizedEmail, 'Email is required.');
   requireValue(password, 'Password is required.');
 
-  return unwrap(
-    await getSupabaseClient().auth.signInWithPassword({
-      email: normalizedEmail,
-      password
-    })
-  );
+  try {
+    const result = unwrap(await getSupabaseClient().auth.signInWithPassword({
+      email: normalizedEmail, password
+    }));
+    void recordSecurityEvent('cloud_sign_in_succeeded', 'cloud_auth');
+    return result;
+  } catch (error) {
+    // A failure is reportable only if a valid session still exists.
+    void recordSecurityEvent('cloud_sign_in_failed', 'cloud_auth');
+    throw error;
+  }
 }
 
 /* ---------- session and identity ---------- */
@@ -490,9 +496,9 @@ export async function changeCloudPassword(password, currentPassword) {
 
   await reauthenticateCloudAccount(currentPassword);
 
-  return unwrap(await getSupabaseClient().auth.updateUser({
-    password
-  }));
+  const result = unwrap(await getSupabaseClient().auth.updateUser({ password }));
+  void recordSecurityEvent('cloud_password_changed', 'cloud_auth');
+  return result;
 }
 
 /* ---------- password reset ---------- */
@@ -508,10 +514,11 @@ export async function requestCloudPasswordReset(email) {
   const redirect = new URL(emailRedirectUrl());
   redirect.searchParams.set('password_recovery', '1');
 
-  return unwrap(await getSupabaseClient().auth.resetPasswordForEmail(
-    normalizedEmail,
-    { redirectTo: redirect.href }
+  const result = unwrap(await getSupabaseClient().auth.resetPasswordForEmail(
+    normalizedEmail, { redirectTo: redirect.href }
   ));
+  void recordSecurityEvent('password_reset_requested', 'cloud_auth');
+  return result;
 }
 
 export async function completeCloudPasswordReset(password) {
