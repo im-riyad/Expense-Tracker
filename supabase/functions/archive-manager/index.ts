@@ -34,6 +34,23 @@ function isMonth(value: unknown): value is string {
   return year >= 2000 && year <= 9999 && month >= 1 && month <= 12;
 }
 
+
+function currentDhakaMonth(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Dhaka",
+    year: "numeric",
+    month: "2-digit"
+  }).formatToParts(new Date());
+  const year = parts.find(part => part.type === "year")?.value;
+  const month = parts.find(part => part.type === "month")?.value;
+  if (!year || !month) throw new Error("Could not determine the current calendar month.");
+  return `${year}-${month}`;
+}
+
+function isCompletedMonth(value: string): boolean {
+  return value < currentDhakaMonth();
+}
+
 function isCount(value: unknown): value is number {
   return Number.isSafeInteger(value) && Number(value) >= 0;
 }
@@ -68,6 +85,9 @@ async function prepare(userId: string, body: Record<string, unknown>) {
 
   if (!isUuid(archiveId) || !isMonth(period)) {
     return json(400, { ok: false, error: "A valid archive ID and YYYY-MM period are required." });
+  }
+  if (!isCompletedMonth(period)) {
+    return json(409, { ok: false, error: "Only a fully completed previous month can be archived." });
   }
   if (![recordCount, expenseCount, incomeCount, debtCount, tombstoneCount, plaintextBytes, compressedBytes]
     .every(isCount) || !Array.isArray(records) || records.length !== recordCount ||
@@ -307,6 +327,9 @@ async function commitArchive(userId: string, body: Record<string, unknown>) {
   }
 
   const manifest = await getManifest(userId, archiveId);
+  if (!isCompletedMonth(String(manifest.period || "").slice(0, 7))) {
+    return json(409, { ok: false, error: "The server will not retire transactions from the current or a future month." });
+  }
   if (manifest.status !== "verified" || !manifest.verified_at ||
       !manifest.object_path || !manifest.object_bytes || !manifest.sha256) {
     return json(409, { ok: false, error: "Only a fully verified archive can be committed." });
