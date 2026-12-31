@@ -13,7 +13,7 @@ import {
   migrateLegacyTransactions
 } from './js/storage/migration.js';
 
-import { initializeTransactionStore } from './js/storage/transaction-store.js';
+import { initializeTransactionStore } from './js/storage/transaction-store.js?v=archive-restore-1';
 
 import { bioSupported } from './js/crypto.js';
 import { initializeMonitoring, recordMonitoringEvent, recordProductAnalytics } from './js/monitoring.js';
