@@ -225,6 +225,13 @@ AS $$
 DECLARE
   v_month date;
 BEGIN
+  -- Reject legacy v2 writes that omit the month index. The current client
+  -- uses v3 and must supply a client-validated month for every new snapshot.
+  IF NEW.transaction_month IS NULL THEN
+    RAISE EXCEPTION 'A current ExpenseTracker client is required for synchronization'
+      USING ERRCODE = '55000';
+  END IF;
+
   IF TG_OP = 'UPDATE' AND OLD.transaction_month IS NOT NULL
      AND OLD.transaction_month IS DISTINCT FROM NEW.transaction_month THEN
     PERFORM pg_advisory_xact_lock(hashtextextended(
