@@ -759,26 +759,33 @@
       <button class="btn" id="refreshUserAnalytics" type="button">Refresh user analytics</button>
     </section>
     <section id="securitySection" hidden>
-      <div class="section-intro"><div class="eyebrow">Trust &amp; protection</div><h2>Security Management</h2><p class="sub">Operational visibility into encryption recovery and account-deletion workflows. No credentials, user identifiers, recovery tokens or financial records are displayed.</p></div>
+      <div class="section-intro"><div class="eyebrow">Trust &amp; protection</div><h2>Security Management</h2><p class="sub">Application-reported authentication, device protection, encryption recovery and account-deletion events. No credentials, user identifiers, recovery tokens or financial records are displayed.</p></div>
       <div id="securityStatus" class="statusline" role="status" aria-live="polite" hidden></div>
       <div class="metric-grid security-metrics">
-        <article class="metric-card"><span>Recovery requests · 24 hours</span><strong id="securityRecovery24h">—</strong></article>
-        <article class="metric-card"><span>Recovery requests · 7 days</span><strong id="securityRecovery7d">—</strong></article>
-        <article class="metric-card"><span>Recoveries completed · 7 days</span><strong id="securityRecoveryCompleted">—</strong></article>
+        <article class="metric-card"><span>Failed sign-ins · 24 hours*</span><strong id="securityFailedSignIns">—</strong></article>
+        <article class="metric-card"><span>Repeated sign-in failure groups · 24 hours*</span><strong id="securityRepeatedSignIns">—</strong></article>
+        <article class="metric-card"><span>Password reset requests · 30 days</span><strong id="securityResetRequests">—</strong></article>
+        <article class="metric-card"><span>Password resets completed · 30 days</span><strong id="securityResetCompletions">—</strong></article>
+        <article class="metric-card"><span>PIN failures · 24 hours</span><strong id="securityPinFailures">—</strong></article>
+        <article class="metric-card"><span>PIN lockouts · 30 days</span><strong id="securityPinLockouts">—</strong></article>
+        <article class="metric-card"><span>Biometric failures · 24 hours</span><strong id="securityBiometricFailures">—</strong></article>
+        <article class="metric-card"><span>Encryption recoveries · 7 days</span><strong id="securityRecoveryCompleted">—</strong></article>
         <article class="metric-card"><span>Pending account deletions</span><strong id="securityPendingDeletions">—</strong></article>
-        <article class="metric-card"><span>Deletions completed · 30 days</span><strong id="securityCompletedDeletions">—</strong></article>
-        <article class="metric-card"><span>Accounts at recovery rate limit · 24 hours</span><strong id="securityRateLimited">—</strong></article>
+        <article class="metric-card"><span>Completed deletions · 30 days</span><strong id="securityCompletedDeletions">—</strong></article>
+        <article class="metric-card"><span>Cloud password changes · 30 days</span><strong id="securityPasswordChanges">—</strong></article>
+        <article class="metric-card"><span>Security events · 30 days</span><strong id="securityEventTotal">—</strong></article>
       </div>
       <div class="panel">
-        <div class="panel-head"><div><h2>Recent security operations</h2><p class="sub">Recovery and account-deletion workflow events · last 30 days</p></div><button class="btn small" id="refreshSecurity" type="button">Refresh</button></div>
+        <div class="panel-head"><div><h2>Recent security activity</h2><p class="sub">Authentication, device protection, recovery and account-deletion events · last 30 days</p></div><button class="btn small" id="refreshSecurity" type="button">Refresh</button></div>
         <div id="securityEvents" class="feedback-list"><div class="empty">No security events loaded.</div></div>
       </div>
       <div class="panel overview-note security-boundary">
-        <div class="panel-head"><h2>Coverage &amp; limitations</h2><span class="pill">Operational metadata</span></div>
+        <div class="panel-head"><h2>Coverage &amp; limitations</h2><span class="pill">Client-reported telemetry</span></div>
         <div class="detail">
-          <p><strong>Included:</strong> app-managed encryption recovery challenges, recovery rate-limit activity, and account-deletion workflow status.</p>
-          <p><strong>Not included:</strong> Supabase Auth sign-in failures, password-reset email delivery, provider-side risk signals, or device PIN/biometric attempts. Those are not currently collected as dashboard events.</p>
-          <p>Event history contains timestamps and workflow outcomes only. It deliberately excludes account IDs, email addresses, recovery-token hashes, credentials, encryption material and financial data.</p>
+          <p><strong>Included:</strong> app-observed PIN failures and lockouts, successful PIN unlocks and resets, biometric outcomes, password-reset requests and completions, cloud password changes, and existing encryption-recovery/account-deletion workflows.</p>
+          <p><strong>Sign-in limitation:</strong> a failed sign-in made while fully signed out has no authenticated user session. The current client reporter therefore cannot reliably store that event. The sign-in metrics cover only failures that can be submitted while an authenticated session remains available; they are not a complete or authoritative Supabase Auth audit log.</p>
+          <p><strong>Not included:</strong> provider-side risk signals, email delivery confirmation, biometric templates, PIN values, passwords, IP addresses, tokens or raw error messages. Repeated-failure indicators are derived from recorded events, not an account-risk verdict.</p>
+          <p>Events are associated with an authenticated account for aggregation, but the dashboard does not display account IDs or email addresses. Offline events are not queued by this first version and may be absent.</p>
         </div>
       </div>
       <p class="sub security-measured" id="securityMeasuredAt"></p>
