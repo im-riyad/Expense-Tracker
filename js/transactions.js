@@ -327,6 +327,16 @@ function renderAmt() {
     'income',
     state.form.type === 'income'
   );
+
+  amount.classList.toggle(
+    'debt',
+    state.form.type === 'debt'
+  );
+
+  amount.classList.toggle(
+    'expense',
+    state.form.type === 'expense'
+  );
 }
 
 /* ---------- form rendering ---------- */
