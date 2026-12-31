@@ -23,7 +23,7 @@ export const INCOME_CATS = [
 
 export const METHODS = [
   ['Cash', '💵'],
-  ['bKash/Nagad', '📱'],
+  ['MFS', '📱'],
   ['Bank', '🏦']
 ];
 
