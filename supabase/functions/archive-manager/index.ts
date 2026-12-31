@@ -148,7 +148,8 @@ async function prepare(userId: string, body: Record<string, unknown>) {
     tombstone_count: tombstoneCount,
     plaintext_bytes: plaintextBytes,
     compressed_bytes: compressedBytes,
-    snapshot_digest: actualSnapshotDigest
+    snapshot_digest: actualSnapshotDigest,
+    source_snapshot: canonicalSnapshot
   }).select("id, period, status, object_path, record_count, expense_count, income_count, debt_count, tombstone_count, snapshot_digest, created_at")
     .single();
 
@@ -158,6 +159,38 @@ async function prepare(userId: string, body: Record<string, unknown>) {
     return json(500, { ok: false, error: "Could not prepare the archive manifest." });
   }
   return json(200, { ok: true, manifest: data });
+}
+
+async function verifyStoredSourceSnapshot(userId: string, manifest: Record<string, unknown>) {
+  const sourceSnapshot = manifest.source_snapshot;
+  if (!Array.isArray(sourceSnapshot) || sourceSnapshot.length !== manifest.record_count) {
+    return false;
+  }
+  const expected = new Map<string, { revision: number; serverRevision: number }>();
+  for (const entry of sourceSnapshot) {
+    if (!entry || typeof entry !== "object") return false;
+    const item = entry as Record<string, unknown>;
+    if (!isUuid(item.id) || !Number.isSafeInteger(item.revision) ||
+        Number(item.revision) < 1 || !Number.isSafeInteger(item.serverRevision) ||
+        Number(item.serverRevision) < 1 || expected.has(item.id)) return false;
+    expected.set(item.id, { revision: Number(item.revision), serverRevision: Number(item.serverRevision) });
+  }
+
+  const ids = [...expected.keys()];
+  const actual: Array<{ record_id: string; revision: number; server_revision: number }> = [];
+  for (let offset = 0; offset < ids.length; offset += 200) {
+    const { data, error } = await admin.from("encrypted_records")
+      .select("record_id,revision,server_revision")
+      .eq("user_id", userId)
+      .in("record_id", ids.slice(offset, offset + 200));
+    if (error) throw new Error("Archive source revalidation is temporarily unavailable.");
+    actual.push(...(data || []));
+  }
+  return actual.length === expected.size && actual.every(row => {
+    const item = expected.get(row.record_id);
+    return item && item.revision === Number(row.revision) &&
+      item.serverRevision === Number(row.server_revision);
+  });
 }
 
 async function markUploaded(userId: string, body: Record<string, unknown>) {
@@ -171,6 +204,9 @@ async function markUploaded(userId: string, body: Record<string, unknown>) {
   const manifest = await getManifest(userId, archiveId);
   if (manifest.status !== "preparing") {
     return json(409, { ok: false, error: "Only a preparing archive can be marked uploaded." });
+  }
+  if (!(await verifyStoredSourceSnapshot(userId, manifest))) {
+    return json(409, { ok: false, error: "Source transactions changed during archive upload. The archive cannot be verified." });
   }
   const expectedPath = `${userId}/${archiveId}.etarchive`;
   if (manifest.object_path !== expectedPath) {
@@ -215,6 +251,9 @@ async function markVerified(userId: string, body: Record<string, unknown>) {
   const manifest = await getManifest(userId, archiveId);
   if (manifest.status !== "uploaded") {
     return json(409, { ok: false, error: "Only an uploaded archive can be marked verified." });
+  }
+  if (!(await verifyStoredSourceSnapshot(userId, manifest))) {
+    return json(409, { ok: false, error: "Source transactions changed before archive verification. Create a fresh archive after synchronization." });
   }
 
   // The browser holds the account DEK, so it performs AES-GCM authentication
