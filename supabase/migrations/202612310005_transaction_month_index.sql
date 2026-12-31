@@ -141,6 +141,26 @@ BEGIN
           USING ERRCODE = '40001';
       END IF;
 
+      -- A caller cannot relabel an unchanged ciphertext to a different month.
+      -- A real transaction-date edit changes the authenticated ciphertext and
+      -- is therefore allowed to submit its newly derived month.
+      IF EXISTS (
+        SELECT 1
+        FROM public.encrypted_records
+        WHERE user_id = v_user_id
+          AND record_id = v_record.record_id
+          AND ciphertext = v_record.ciphertext
+          AND nonce = v_record.nonce
+          AND format_version = v_record.format_version
+          AND revision = v_record.revision
+          AND deleted_at IS NOT DISTINCT FROM v_record.deleted_at
+          AND transaction_month IS NOT NULL
+          AND transaction_month IS DISTINCT FROM v_record.transaction_month
+      ) THEN
+        RAISE EXCEPTION 'Transaction month index cannot be changed without a transaction update'
+          USING ERRCODE = '22023';
+      END IF;
+
       -- An unchanged snapshot is acknowledged without creating a new version.
       IF EXISTS (
         SELECT 1
