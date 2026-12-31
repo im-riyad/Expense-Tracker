@@ -316,8 +316,9 @@ async function performSync(cloudUserId) {
       }
       if (payloadMatches && remoteMonthById.get(local.id) == null) {
         // Backfill the server-verifiable month index for legacy rows without
-        // changing their financial payload or server revision.
-        uploadCandidates.push(local);
+        // changing their financial payload or server revision. Use the
+        // authoritative remote baseline when adopting an older local record.
+        uploadCandidates.push(hasServerBaseline ? local : remote);
       }
     } else {
       // A local record without a cloud counterpart is uploaded as a new
