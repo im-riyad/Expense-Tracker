@@ -189,6 +189,15 @@ BEGIN
         ar.record_id IS NULL OR ar.archive_id <> v_manifest.id
         OR ar.source_revision <> er.revision
         OR ar.source_server_revision <> er.server_revision
+        OR ar.source_deleted_at IS DISTINCT FROM er.deleted_at
+        OR ar.source_format_version IS DISTINCT FROM er.format_version
+        OR ar.source_created_at IS DISTINCT FROM er.created_at
+        OR ar.source_updated_at IS DISTINCT FROM er.updated_at
+        OR ar.source_server_updated_at IS DISTINCT FROM er.server_updated_at
+        OR ar.source_ciphertext_sha256 IS DISTINCT FROM encode(extensions.digest(
+          convert_to(jsonb_build_array(er.ciphertext, er.nonce, er.format_version)::text, 'UTF8'),
+          'sha256'
+        ), 'hex')
       )
   ) THEN
     RAISE EXCEPTION 'Retirement references do not match source records'
