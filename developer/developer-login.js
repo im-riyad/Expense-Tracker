@@ -234,39 +234,62 @@ async function loadMonitoring() {
 async function loadSecurity() {
   const status = $('securityStatus');
   status.hidden = true;
-  $('securityEvents').innerHTML = '<div class="empty">Loading security operations…</div>';
+  $('securityEvents').innerHTML = '<div class="empty">Loading security activity…</div>';
   try {
     const data = await api('security_overview');
-    const m = data.metrics;
-    $('securityRecovery24h').textContent = Number(m.recoveryRequests24h).toLocaleString();
-    $('securityRecovery7d').textContent = Number(m.recoveryRequests7d).toLocaleString();
-    $('securityRecoveryCompleted').textContent = Number(m.recoveryCompleted7d).toLocaleString();
-    $('securityPendingDeletions').textContent = Number(m.pendingAccountDeletions).toLocaleString();
-    $('securityCompletedDeletions').textContent = Number(m.completedAccountDeletions30d).toLocaleString();
-    $('securityRateLimited').textContent = Number(m.rateLimitedAccounts24h).toLocaleString();
+    const m = data.metrics || {};
+    const metrics = {
+      securityFailedSignIns: m.failedSignIns24h,
+      securityRepeatedSignIns: m.repeatedSignInFailures24h,
+      securityResetRequests: m.passwordResetRequests30d,
+      securityResetCompletions: m.passwordResetCompletions30d,
+      securityPinFailures: m.pinFailures24h,
+      securityPinLockouts: m.pinLockouts30d,
+      securityBiometricFailures: m.biometricFailures24h,
+      securityRecoveryCompleted: m.recoveryCompleted7d,
+      securityPendingDeletions: m.pendingAccountDeletions,
+      securityCompletedDeletions: m.completedAccountDeletions30d,
+      securityPasswordChanges: m.passwordChanges30d,
+      securityEventTotal: m.securityEvents30d
+    };
+    for (const [id, value] of Object.entries(metrics)) {
+      $(id).textContent = Number(value || 0).toLocaleString();
+    }
     const labels = {
       recovery_requested: 'Encryption recovery requested',
       recovery_completed: 'Encryption recovery completed',
       recovery_expired: 'Recovery challenge expired unused',
       account_deletion_pending: 'Account deletion pending',
-      account_deletion_completed: 'Account deletion completed'
+      account_deletion_completed: 'Account deletion completed',
+      cloud_sign_in_failed: 'Cloud sign-in failed',
+      cloud_sign_in_succeeded: 'Cloud sign-in succeeded',
+      password_reset_requested: 'Password reset requested',
+      password_reset_completed: 'Password reset completed',
+      cloud_password_changed: 'Cloud password changed',
+      pin_failed: 'Device PIN failed',
+      pin_lockout_started: 'Device PIN lockout started',
+      pin_unlocked: 'Device PIN unlocked',
+      pin_reset_completed: 'Device PIN reset completed',
+      biometric_failed: 'Biometric authentication failed',
+      biometric_succeeded: 'Biometric authentication succeeded'
     };
     const events = data.events || [];
-    $('securityEvents').innerHTML = events.length ? events.map(item =>
-      '<article class="security-event"><div class="item-top"><strong>' +
-      escapeHTML(labels[item.type] || 'Security operation') +
-      '</strong><span class="pill">' + escapeHTML(item.outcome) +
-      '</span></div><div class="item-meta"><span>' +
-      escapeHTML(formatDate(item.created_at)) +
-      '</span></div></article>'
-    ).join('') : '<div class="empty">No recovery or account-deletion events have been recorded in the last 30 days.</div>';
+    $('securityEvents').innerHTML = events.length ? events.map(item => {
+      const warning = item.severity === 'warning' || item.outcome === 'Failed';
+      return '<article class="security-event"><div class="item-top"><strong>' +
+        escapeHTML(item.label || labels[item.type] || 'Security operation') +
+        '</strong><span class="pill' + (warning ? ' bug' : '') + '">' +
+        escapeHTML(item.outcome || 'Recorded') +
+        '</span></div><div class="item-meta"><span>' +
+        escapeHTML(formatDate(item.created_at)) +
+        '</span></div></article>';
+    }).join('') : '<div class="empty">No security events have been recorded in the last 30 days.</div>';
     $('securityMeasuredAt').textContent = 'Measured ' + formatDate(data.measuredAt) + ' · Activity window: last 30 days';
   } catch (error) {
     status.textContent = error.message;
     status.hidden = false;
     status.style.background = '#fff1f2';
     status.style.color = '#9f1239';
-    $('securityEvents').innerHTML = '<div class="empty">Security operations could not be loaded.</div>';
   }
 }
 
