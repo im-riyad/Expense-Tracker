@@ -65,7 +65,7 @@ import {
   setupSettings,
   configureSettings,
   renderSet
-} from './js/settings.js?v=46';
+} from './js/settings.js?v=47';
 
 /* ---------- backup ---------- */
 
