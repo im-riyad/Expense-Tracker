@@ -82,8 +82,8 @@ async function decodeCloudRecord(row, localUserId, cloudUserId, key) {
   }
 
   const actualMonth = transactionMonthFromDate(financialData.date);
-  if (!actualMonth || (row.transaction_month != null && row.transaction_month !== actualMonth)) {
-    throw new Error('Cloud transaction month metadata does not match its authenticated transaction date. Sync stopped safely.');
+  if (!actualMonth) {
+    throw new Error('Cloud transaction has an invalid authenticated calendar date. Sync stopped safely.');
   }
 
   const createdAt = toMillis(row.created_at);
@@ -101,6 +101,7 @@ async function decodeCloudRecord(row, localUserId, cloudUserId, key) {
     revision: Number(row.revision),
     serverRevision: Number(row.server_revision),
     serverUpdatedAt: toMillis(row.server_updated_at),
+    transactionMonth: actualMonth,
     syncPending: false,
     syncConflict: null,
     encrypted: true,
@@ -242,7 +243,9 @@ async function performSync(cloudUserId) {
   }
 
   const replacements = [];
-  const uploadCandidates = [];
+  const uploadCandidates = remoteRows
+    .filter(row => remoteById.get(row.record_id)?.transactionMonth !== row.transaction_month)
+    .map(row => remoteById.get(row.record_id));
   let conflicts = 0;
   let downloaded = 0;
 
@@ -314,12 +317,6 @@ async function performSync(cloudUserId) {
         replacements.push(remote);
         downloaded++;
       }
-      if (remoteMonthById.get(local.id) == null) {
-        // Backfill the server-verifiable month index from the authenticated
-        // cloud snapshot. The normal CAS still protects the source revision.
-        // Pending local edits were handled above; this is the clean cloud copy.
-        uploadCandidates.push(remote);
-      }
     } else {
       // A local record without a cloud counterpart is uploaded as a new
       // record only when it has not previously been acknowledged by server.
@@ -337,7 +334,6 @@ async function performSync(cloudUserId) {
     if (!localById.has(id)) {
       replacements.push(remote);
       downloaded++;
-      if (remoteMonthById.get(id) == null) uploadCandidates.push(remote);
     }
   }
 
