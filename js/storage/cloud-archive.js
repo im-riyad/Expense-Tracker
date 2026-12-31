@@ -390,6 +390,130 @@ export async function createMonthlyArchive(cloudUserId, month) {
 }
 
 
+
+let automaticArchivePromise = null;
+let automaticArchiveUserId = null;
+
+/**
+ * Archives completed months automatically after the active device has
+ * synchronized and initialized its encrypted transaction store.
+ *
+ * A failed preparation, verification, upload, or retirement leaves active
+ * transaction rows untouched. The current Dhaka calendar month is excluded.
+ */
+export function archiveCompletedMonthsAutomatically(cloudUserId) {
+  if (typeof cloudUserId !== 'string' || !cloudUserId.trim()) {
+    return Promise.reject(new Error('A verified cloud account is required for automatic archival.'));
+  }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return Promise.resolve({ archived: [] });
+  }
+  if (automaticArchivePromise) {
+    if (automaticArchiveUserId !== cloudUserId) {
+      return Promise.reject(new Error('Automatic archival for another account is already running.'));
+    }
+    return automaticArchivePromise;
+  }
+
+  automaticArchiveUserId = cloudUserId;
+  const run = (async () => {
+    const client = getSupabaseClient();
+    const auth = await client.auth.getUser();
+    if (auth.error || auth.data.user?.id !== cloudUserId || !auth.data.user.email_confirmed_at) {
+      throw new Error('A verified sign-in is required for automatic archival.');
+    }
+
+    const currentMonth = currentDhakaMonth();
+    const activeRows = await fetchAllCloudRows(client, cloudUserId);
+    const completedMonths = [...new Set(activeRows
+      .map(row => row.transaction_month)
+      .filter(period =>
+        typeof period === 'string' &&
+        /^\\d{4}-(0[1-9]|1[0-2])-01$/.test(period) &&
+        period.slice(0, 7) < currentMonth
+      )
+      .map(period => period.slice(0, 7))
+    )].sort();
+
+    const archived = [];
+    for (const month of completedMonths) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) break;
+      try {
+        const period = `${month}-01`;
+        const { data: manifests, error: catalogueError } = await client
+          .from('archive_manifests')
+          .select('id,status,created_at')
+          .eq('user_id', cloudUserId)
+          .eq('period', period)
+          .order('created_at', { ascending: false })
+          .limit(20);
+        if (catalogueError) throw new Error('The archive catalogue could not be checked.');
+
+        // A committed version is authoritative. Never create a second
+        // archive while the month is still marked committed.
+        if ((manifests || []).some(item => item.status === 'committed')) continue;
+
+        let committedResult = null;
+        const verified = (manifests || []).find(item => item.status === 'verified');
+        if (verified) {
+          try {
+            committedResult = await commitMonthlyArchive(cloudUserId, verified.id);
+          } catch (commitError) {
+            // A response may be lost after the database commit. Recheck
+            // server state before considering a fresh immutable version.
+            const { data: refreshed, error: refreshError } = await client
+              .from('archive_manifests')
+              .select('id,status')
+              .eq('id', verified.id)
+              .eq('user_id', cloudUserId)
+              .maybeSingle();
+            if (refreshError) throw commitError;
+            if (refreshed?.status === 'committed') {
+              committedResult = { archive_id: verified.id, status: 'committed' };
+            } else {
+              console.warn(`Retrying automatic archive preparation for ${month} with a fresh snapshot:`, commitError);
+            }
+          }
+        }
+
+        if (!committedResult) {
+          const created = await createMonthlyArchive(cloudUserId, month);
+          committedResult = await commitMonthlyArchive(cloudUserId, created.archiveId);
+        }
+
+        if (committedResult?.status !== 'committed') {
+          throw new Error('The archive service did not confirm commitment.');
+        }
+
+        await put(STORES.METADATA, {
+          key: `archive-month:${cloudUserId}:${month}`,
+          cloudUserId,
+          period,
+          archiveId: committedResult.archive_id,
+          status: 'committed'
+        });
+        archived.push(month);
+      } catch (error) {
+        // Archival is maintenance, not a reason to block access to finances.
+        // The server retirement RPC is atomic, so failed attempts preserve
+        // the active source rows for a later online retry.
+        console.warn(`Automatic archival deferred for ${month}; active records were preserved:`, error);
+      }
+    }
+
+    return { archived };
+  })();
+
+  automaticArchivePromise = run.finally(() => {
+    if (automaticArchivePromise === wrapped) {
+      automaticArchivePromise = null;
+      automaticArchiveUserId = null;
+    }
+  });
+  const wrapped = automaticArchivePromise;
+  return wrapped;
+}
+
 /**
  * Restores a committed month before any local mutation can target it.
  * The archive object remains immutable; the server rehydrates the original
