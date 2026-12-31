@@ -50,7 +50,8 @@ import {
   sumHTML,
   startEdit,
   startRepayment,
-  resolveSyncConflict
+  resolveSyncConflict,
+  getCashflowEventsForDate
 } from './js/transactions.js';
 
 /* ---------- history ---------- */
@@ -115,7 +116,8 @@ function configureModules() {
     sumHTML,
     startEdit,
     startRepayment,
-    onResolveConflict: resolveSyncConflict
+    onResolveConflict: resolveSyncConflict,
+    getCashflowEvents: getCashflowEventsForDate
   });
 
   configureSettings({
