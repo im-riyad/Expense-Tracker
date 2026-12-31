@@ -22,7 +22,8 @@ import { recordProductAnalytics } from './monitoring.js';
 let getSummaryHTML = () => '';
 let editTransaction = () => {};
 let startDebtRepayment = () => {};
-let resolveConflict = async () => {};\nlet getCashflowEventsForDate = () => [];
+let resolveConflict = async () => {};
+let getCashflowEventsForDate = () => [];
 
 const DEFAULT_HISTORY_FILTERS = { search: '', type: 'all', category: 'all', from: '', to: '' };
 let historyFilters = { ...DEFAULT_HISTORY_FILTERS };
