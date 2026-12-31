@@ -1523,3 +1523,16 @@ details summary::-webkit-details-marker {
 .settings-credits > small {
   font-size: 11px;
 }
+
+
+/* CLOUD ARCHIVE CATALOGUE */
+#v-set #archiveMonth { width:100%; min-height:44px; border:0; border-radius:11px; padding:10px 12px; background:var(--bg); color:var(--text); }
+#v-set #archiveMonth:focus { outline:2px solid var(--accent); outline-offset:1px; }
+#v-set #createCloudArchive { width:100%; min-height:44px; margin:0; }
+.archive-catalogue { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+.archive-catalogue-item { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:11px 12px; border:1px solid var(--sep); border-radius:11px; }
+.archive-catalogue-item > div { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.archive-catalogue-item strong { font-size:13px; }
+.archive-catalogue-item small { color:var(--muted); font-size:11px; }
+.archive-status { flex:none; padding:4px 8px; border-radius:20px; background:var(--bg); color:var(--muted); font-size:11px; text-transform:capitalize; }
+.archive-status-verified, .archive-status-committed { color:var(--accent); font-weight:700; }
