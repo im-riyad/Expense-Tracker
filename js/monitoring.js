@@ -110,3 +110,35 @@ export async function recordProductAnalytics(eventType, featureKey = null) {
     // Product analytics must never interfere with normal application behavior.
   }
 }
+
+
+const SECURITY_EVENT_TYPES = new Set([
+  'cloud_sign_in_failed', 'cloud_sign_in_succeeded',
+  'password_reset_requested', 'password_reset_completed', 'cloud_password_changed',
+  'pin_failed', 'pin_lockout_started', 'pin_unlocked', 'pin_reset_completed',
+  'biometric_failed', 'biometric_succeeded'
+]);
+const recentSecurityEvents = [];
+
+// Client-observed telemetry only. Never send credentials, identifiers,
+// error messages, IP addresses, biometric data or recovery material.
+export async function recordSecurityEvent(eventType, eventSource) {
+  if (!SECURITY_EVENT_TYPES.has(eventType)) return;
+  if (!['cloud_auth', 'device_pin', 'biometric'].includes(eventSource)) return;
+  if (!navigator.onLine) return;
+  const now = Date.now();
+  while (recentSecurityEvents.length && now - recentSecurityEvents[0] > 60000) recentSecurityEvents.shift();
+  if (recentSecurityEvents.length >= 20) return;
+  recentSecurityEvents.push(now);
+  try {
+    const client = getSupabaseClient();
+    const { data, error } = await client.auth.getSession();
+    const userId = data?.session?.user?.id;
+    if (error || !userId) return;
+    await client.from('security_events').insert({
+      user_id: userId, event_type: eventType, event_source: eventSource
+    });
+  } catch {
+    // Telemetry must never interfere with normal application behavior.
+  }
+}
