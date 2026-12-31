@@ -1,6 +1,6 @@
 # Cloud Archival Manager — Architecture (Phase 7A)
 
-Status: **Architecture decision record; no production archive code or schema changes yet.**
+Status: **Architecture decision record; archive creation code exists, but archival is not enabled for production and no transaction payloads have been retired.**
 
 ## 1. Goals and non-goals
 
@@ -63,6 +63,24 @@ Use a random archive UUID for each archive attempt. A retry may reuse an archive
 
 The snapshot should contain every record in the month, including tombstones. Record IDs and transaction contents belong inside the encrypted archive payload, not in public object names.
 
+## 4A. Server-verifiable month index (required before archive commit)
+
+The encrypted transaction payload contains the authoritative selected transaction date. PostgreSQL cannot decrypt it, so the server cannot independently derive the month from ciphertext.
+
+The rollout therefore adds a minimal `transaction_month` column to `encrypted_records`, containing the first calendar day of the selected transaction month. The client derives this value only after decrypting and validating the transaction date with the account DEK. This metadata exposes the month, but not amounts, notes, categories, people, debt details or transaction IDs beyond the existing row ID.
+
+- Sync protocol v3 requires a valid first-of-month value for every insert/update.
+- Existing rows begin with a null month index and are backfilled by v3 synchronization after the client decrypts and validates them.
+- An unchanged ciphertext can fill a missing index without advancing the financial server revision.
+- An unchanged ciphertext cannot be relabelled to a different month.
+- A real transaction-date edit changes the encrypted payload and may update the month index under the existing CAS revision check.
+- The archive service enumerates the server's complete indexed set for the requested month and compares it with the client snapshot.
+- The archive service also blocks preparation/verification while any account row still has a null month index.
+- The client checks the indexed month against the authenticated decrypted date when it reads each row.
+
+**Trust boundary:** this index enables the server to prove completeness of the *indexed set*, not to decrypt or independently prove the semantic date inside ciphertext. The client performs authenticated decryption and checks the index. A compromised client holding the DEK could submit a false month index; the index is not intended to defend against that account-owner threat. The server-side complete-set comparison does prevent a normal or stale client from simply omitting an already-indexed row from an archive snapshot.
+
+No archive can be committed until all rows are indexed, all devices have upgraded to the supported client, and the archive-aware sync/restore and server commit protocol is deployed. The migration adds metadata and sync v3 only; it does not remove or alter any transaction payload.
 ## 5. Archive file format and compatibility
 
 Use a documented, independently versioned container format with a magic identifier and strict schema validation.
