@@ -45,7 +45,7 @@ async function fetchAllCloudRows(client, cloudUserId) {
   const pageSize = 500;
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await client.from('encrypted_records')
-      .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at,server_revision,server_updated_at')
+      .select('user_id,record_id,ciphertext,nonce,format_version,revision,created_at,updated_at,deleted_at,server_revision,server_updated_at,transaction_month')
       .eq('user_id', cloudUserId)
       .order('record_id', { ascending: true })
       .range(offset, offset + pageSize - 1);
@@ -148,7 +148,15 @@ export async function createMonthlyArchive(cloudUserId, month) {
     if (!financial || typeof financial !== 'object' || Array.isArray(financial)) {
       throw new Error('A cloud transaction could not be authenticated.');
     }
-    if (!isInMonth(financial.date, month)) continue;
+    if (!isInMonth(financial.date, month)) {
+      if (row.transaction_month === `${month}-01`) {
+        throw new Error('The server month index does not match the authenticated transaction date. Archiving is blocked safely.');
+      }
+      continue;
+    }
+    if (row.transaction_month !== `${month}-01`) {
+      throw new Error('This month has not been fully indexed on the server yet. Synchronize this account again before archiving.');
+    }
 
     const local = localById.get(row.record_id);
     if (!local || local.syncPending === true || local.syncConflict ||
