@@ -609,6 +609,21 @@
     @media(max-width:900px){#securitySection .security-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
     @media(max-width:520px){#securitySection .security-metrics{grid-template-columns:1fr 1fr}}
 
+  
+    /* Match the focused section layout used by the other admin workspaces. */
+    #app:has(#securitySection:not([hidden])){grid-template-rows:auto auto;row-gap:20px}
+    #app:has(#securitySection:not([hidden])) .workspace-head{display:none}
+    #app:has(#securitySection:not([hidden])) .main-nav,
+    #app:has(#securitySection:not([hidden]))>section{grid-row:1}
+    #app:has(#securitySection:not([hidden]))>.foot{grid-row:2}
+    @media(max-width:800px){
+      #app:has(#securitySection:not([hidden])){display:flex;flex-direction:column}
+      #app:has(#securitySection:not([hidden])) .workspace-head{display:none}
+      #app:has(#securitySection:not([hidden])) .main-nav,
+      #app:has(#securitySection:not([hidden]))>section,
+      #app:has(#securitySection:not([hidden]))>.foot{grid-row:auto}
+    }
+
   </style>
 </head>
 <body>
