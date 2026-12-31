@@ -534,7 +534,9 @@ export async function completeCloudPasswordReset(password) {
   const { user } = unwrap(await client.auth.getUser());
   requireValue(user && isEmailVerified(user), 'A verified password-reset session is required.');
 
-  return unwrap(await client.auth.updateUser({ password }));
+  const result = unwrap(await client.auth.updateUser({ password }));
+  void recordSecurityEvent('password_reset_completed', 'cloud_auth');
+  return result;
 }
 
 /* ---------- session management ---------- */
