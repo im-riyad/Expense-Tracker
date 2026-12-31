@@ -472,6 +472,16 @@ export async function initializeTransactionStore(cloudUserId) {
       || b.ts - a.ts;
   });
 
+  // Completed months are archived only after the account's local data
+  // has been unlocked, recovered and synchronized. This is also reached
+  // after successful transaction mutations and reconnect synchronization.
+  if (typeof navigator === 'undefined' || navigator.onLine) {
+    const { archiveCompletedMonthsAutomatically } = await import('./cloud-archive.js');
+    await archiveCompletedMonthsAutomatically(cloudUserId).catch(error => {
+      console.warn('Automatic cloud archival was deferred safely:', error);
+    });
+  }
+
   return {
     userId,
     transactions,
