@@ -231,6 +231,45 @@ async function loadMonitoring() {
   }
 }
 
+async function loadSecurity() {
+  const status = $('securityStatus');
+  status.hidden = true;
+  $('securityEvents').innerHTML = '<div class="empty">Loading security operations…</div>';
+  try {
+    const data = await api('security_overview');
+    const m = data.metrics;
+    $('securityRecovery24h').textContent = Number(m.recoveryRequests24h).toLocaleString();
+    $('securityRecovery7d').textContent = Number(m.recoveryRequests7d).toLocaleString();
+    $('securityRecoveryCompleted').textContent = Number(m.recoveryCompleted7d).toLocaleString();
+    $('securityPendingDeletions').textContent = Number(m.pendingAccountDeletions).toLocaleString();
+    $('securityCompletedDeletions').textContent = Number(m.completedAccountDeletions30d).toLocaleString();
+    $('securityRateLimited').textContent = Number(m.rateLimitedAccounts24h).toLocaleString();
+    const labels = {
+      recovery_requested: 'Encryption recovery requested',
+      recovery_completed: 'Encryption recovery completed',
+      recovery_expired: 'Recovery challenge expired unused',
+      account_deletion_pending: 'Account deletion pending',
+      account_deletion_completed: 'Account deletion completed'
+    };
+    const events = data.events || [];
+    $('securityEvents').innerHTML = events.length ? events.map(item =>
+      '<article class="security-event"><div class="item-top"><strong>' +
+      escapeHTML(labels[item.type] || 'Security operation') +
+      '</strong><span class="pill">' + escapeHTML(item.outcome) +
+      '</span></div><div class="item-meta"><span>' +
+      escapeHTML(formatDate(item.created_at)) +
+      '</span></div></article>'
+    ).join('') : '<div class="empty">No recovery or account-deletion events have been recorded in the last 30 days.</div>';
+    $('securityMeasuredAt').textContent = 'Measured ' + formatDate(data.measuredAt) + ' · Activity window: last 30 days';
+  } catch (error) {
+    status.textContent = error.message;
+    status.hidden = false;
+    status.style.background = '#fff1f2';
+    status.style.color = '#9f1239';
+    $('securityEvents').innerHTML = '<div class="empty">Security operations could not be loaded.</div>';
+  }
+}
+
 async function loadUserAnalytics() {
   const status = $('userAnalyticsStatus');
   status.hidden = true;
@@ -424,7 +463,7 @@ document.querySelectorAll(".dev-tab").forEach(button=>button.addEventListener("c
 $("refreshDevelopment").addEventListener("click",()=>runRefresh("refreshDevelopment",loadDevelopment,"Refresh"));
 
 function activateSection(sectionId) {
-  ['overviewSection', 'feedbackSection', 'monitoringSection', 'cloudStorageSection', 'userAnalyticsSection', 'developmentSection'].forEach(id => {
+  ['overviewSection', 'feedbackSection', 'monitoringSection', 'cloudStorageSection', 'userAnalyticsSection', 'securitySection', 'developmentSection'].forEach(id => {
     $(id).hidden = id !== sectionId;
   });
   document.querySelectorAll('.nav-button').forEach(button => {
@@ -435,6 +474,7 @@ function activateSection(sectionId) {
   if (sectionId === 'monitoringSection') loadMonitoring();
   if (sectionId === 'cloudStorageSection') loadCloudStorage();
   if (sectionId === 'userAnalyticsSection') loadUserAnalytics();
+  if (sectionId === 'securitySection') loadSecurity();
   if (sectionId === 'developmentSection') loadDevelopment();
 }
 
@@ -572,6 +612,7 @@ $('refreshOverview').addEventListener('click', () => runRefresh('refreshOverview
 $('refreshMonitoring').addEventListener('click', () => runRefresh('refreshMonitoring', loadMonitoring, 'Refresh'));
 $('refreshCloudStorage').addEventListener('click', () => runRefresh('refreshCloudStorage', loadCloudStorage, 'Refresh cloud metrics'));
 $('refreshUserAnalytics').addEventListener('click', () => runRefresh('refreshUserAnalytics', loadUserAnalytics, 'Refresh user analytics'));
+$('refreshSecurity').addEventListener('click', () => runRefresh('refreshSecurity', loadSecurity, 'Refresh security'));
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
