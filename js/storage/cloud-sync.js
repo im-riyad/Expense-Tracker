@@ -267,6 +267,57 @@ async function performSync(cloudUserId) {
   const remoteRows = await fetchRemoteRows(client, cloudUserId);
   const retiredRows = await fetchRetiredRows(client, cloudUserId);
   const retiredById = new Map(retiredRows.map(row => [row.record_id, row]));
+
+  // Before comparing/uploading local changes, restore every archived month
+  // touched by a pending local record or a locally changed retired record.
+  // Restoration itself does not run sync; this invocation restarts once the
+  // complete affected month set is active again.
+  const restoreMonths = new Set();
+  for (const local of localRecords) {
+    const retired = retiredById.get(local.id);
+    if (retired) {
+      const matchesRetiredBaseline =
+        Number(local.revision) === Number(retired.source_revision) &&
+        Number(local.serverRevision) === Number(retired.source_server_revision) &&
+        toMillis(local.deletedAt) === toMillis(retired.source_deleted_at);
+      if (local.syncPending === true || !matchesRetiredBaseline) {
+        if (typeof retired.transaction_month !== 'string' ||
+            !/^\\d{4}-\\d{2}-01$/.test(retired.transaction_month)) {
+          throw new Error('An archived transaction has invalid month metadata. Your local copy is preserved.');
+        }
+        restoreMonths.add(retired.transaction_month.slice(0, 7));
+      }
+    }
+
+    if (local.syncPending === true) {
+      validatePayload(local.payload, local.payload?.iv);
+      const financial = await decryptData(
+        local.payload, key, true, transactionAAD(cloudUserId, local.id)
+      );
+      const month = transactionMonthFromDate(financial?.date);
+      if (!month) throw new Error('A pending local transaction has an invalid date. Your local copy is preserved.');
+      restoreMonths.add(month.slice(0, 7));
+    }
+  }
+
+  if (restoreMonths.size) {
+    const { restoreArchivedMonth } = await import('./cloud-archive.js');
+    for (const month of [...restoreMonths].sort()) {
+      const restored = await restoreArchivedMonth(cloudUserId, month, { syncAfterRestore: false });
+      const hasRetiredSource = retiredRows.some(row =>
+        row.transaction_month === `${month}-01` &&
+        localById.has(row.record_id) &&
+        (localById.get(row.record_id).syncPending === true ||
+          Number(localById.get(row.record_id).revision) !== Number(row.source_revision) ||
+          Number(localById.get(row.record_id).serverRevision) !== Number(row.source_server_revision))
+      );
+      if (hasRetiredSource && !restored) {
+        throw new Error('The archived month could not be restored. Your local changes remain preserved; reconnect and retry.');
+      }
+    }
+    return await performSync(cloudUserId);
+  }
+
   const remoteById = new Map();
 
   for (const row of remoteRows) {
