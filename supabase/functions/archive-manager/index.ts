@@ -155,6 +155,14 @@ async function prepare(userId: string, body: Record<string, unknown>) {
       return json(409, { ok: false, error: "This month exceeds the supported archive size." });
     }
   }
+  const { count: unindexedCount, error: unindexedError } = await admin.from("encrypted_records")
+    .select("record_id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .is("transaction_month", null);
+  if (unindexedError || (unindexedCount || 0) > 0) {
+    return json(409, { ok: false, error: "Some account transactions still need their server month index. Synchronize all devices before archiving." });
+  }
+
   const suppliedIds = [...snapshot.keys()].sort();
   if (indexedIds.length !== suppliedIds.length ||
       indexedIds.some((id, index) => id !== suppliedIds[index])) {
@@ -236,6 +244,12 @@ async function verifyStoredSourceSnapshot(userId: string, manifest: Record<strin
     if (!data || data.length < 500) break;
     if (indexedIds.length > 5000) return false;
   }
+  const { count: unindexedCount, error: unindexedError } = await admin.from("encrypted_records")
+    .select("record_id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .is("transaction_month", null);
+  if (unindexedError || (unindexedCount || 0) > 0) return false;
+
   const expectedIds = [...expected.keys()].sort();
   return indexedIds.length === expectedIds.length &&
     indexedIds.every((id, index) => id === expectedIds[index]);
