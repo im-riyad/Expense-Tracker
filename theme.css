@@ -1936,3 +1936,34 @@ button.danger:hover {
 .debt-summary strong {
   font-variant-numeric: tabular-nums;
 }
+
+
+/* Debt and mixed-balance figures remain neutral */
+.amount-debt,
+.amount-neutral,
+.net-metric strong {
+  color: var(--text) !important;
+}
+
+.debt-entry-footer,
+.debt-entry-footer small,
+.repayment-history summary,
+.repayment-history span,
+.repayment-history strong {
+  color: var(--text);
+}
+
+/* Slightly clearer hierarchy for the compact transaction rows */
+.tx .mid {
+  gap: 2px;
+}
+
+.tx-type-badge {
+  margin-bottom: 2px;
+}
+
+.tx .a {
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: -.02em;
+}
