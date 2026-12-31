@@ -38,6 +38,7 @@ import {
 import { deleteAccountFlow } from './account-deletion.js';
 import { clearActiveDataKey } from './key-manager.js';
 import { getSupabaseClient } from './supabase.js';
+import { createMonthlyArchive } from './storage/cloud-archive.js';
 
 /* ---------- connected backup functions ---------- */
 
@@ -57,6 +58,10 @@ export function configureSettings({
   openImport = onImport;
   wipeData = onWipe;
 }
+
+/* ---------- cloud archive state ---------- */
+
+let archiveCatalogueLoading = false;
 
 /* ---------- profile editing state ---------- */
 
@@ -380,6 +385,23 @@ export function renderSet() {
       }
     </div>
 
+    <!-- Cloud archives -->
+    <div class="gt">Cloud Archives</div>
+    <div class="group">
+      <div class="feedback-intro">
+        <strong>Monthly encrypted archives</strong>
+        <small>Archive completed months to private cloud storage. The archive is encrypted with your account key. Creating an archive does not remove or change active transactions.</small>
+      </div>
+      <label for="archiveMonth">Completed month</label>
+      <input id="archiveMonth" type="month" max="${new Date().toISOString().slice(0, 7)}">
+      <div class="row">
+        <button class="primary" id="createCloudArchive" type="button">Create encrypted archive</button>
+      </div>
+      <small id="archiveStatus" class="feedback-status" aria-live="polite"></small>
+      <div class="foot">Archives are immutable versions. Editing or deleting a transaction from an archived month will require restoring that month first. Active transaction data remains untouched in this stage.</div>
+      <div id="archiveCatalogue" class="archive-catalogue" aria-live="polite">Loading archive catalogue…</div>
+    </div>
+
     <!-- Feedback -->
     <div class="gt">Feedback</div>
     <div class="group feedback-group">
@@ -448,6 +470,7 @@ export function renderSet() {
   `;
 
   void refreshCloudAccountProfile();
+  void refreshCloudArchives();
 }
 
 /* ---------- synchronized account profile ---------- */
@@ -498,6 +521,52 @@ async function refreshCloudAccountProfile() {
     console.warn('Could not refresh cloud account profile:', error);
   } finally {
     accountProfileLoading = false;
+  }
+}
+
+/* ---------- cloud archive catalogue ---------- */
+
+async function refreshCloudArchives() {
+  const cloudUserId = state.auth?.cloudUserId;
+  const catalogue = $('#archiveCatalogue');
+  if (!catalogue || !cloudUserId || !state.unlocked || archiveCatalogueLoading) return;
+
+  archiveCatalogueLoading = true;
+  try {
+    const client = getSupabaseClient();
+    const { data, error } = await client.from('archive_manifests')
+      .select('id,period,status,record_count,object_bytes,created_at,verified_at')
+      .eq('user_id', cloudUserId)
+      .order('period', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) throw error;
+    if (state.auth?.cloudUserId !== cloudUserId) return;
+
+    const current = $('#archiveCatalogue');
+    if (!current) return;
+    if (!data?.length) {
+      current.textContent = 'No monthly archives yet.';
+      return;
+    }
+
+    current.innerHTML = data.map(item => {
+      const period = String(item.period || '').slice(0, 7);
+      const status = esc(item.status || 'unknown');
+      const count = Number(item.record_count) || 0;
+      const size = Number(item.object_bytes) || 0;
+      const sizeLabel = size ? `${(size / 1024).toFixed(1)} KB` : '—';
+      return `<div class="archive-catalogue-item">
+        <div><strong>${esc(period)}</strong><small>${count} records · ${sizeLabel}</small></div>
+        <span class="archive-status archive-status-${status}">${status}</span>
+      </div>`;
+    }).join('');
+  } catch (error) {
+    console.warn('Could not load cloud archive catalogue:', error);
+    const current = $('#archiveCatalogue');
+    if (current) current.textContent = 'Archive catalogue is temporarily unavailable.';
+  } finally {
+    archiveCatalogueLoading = false;
   }
 }
 
@@ -616,6 +685,37 @@ export function setupSettings() {
     const target = event.target.closest('button');
 
     if (!target) return;
+
+    if (target.id === 'createCloudArchive') {
+      const month = $('#archiveMonth')?.value || '';
+      const status = $('#archiveStatus');
+      const cloudUserId = state.auth?.cloudUserId;
+      if (!month) {
+        toast('Choose a completed month first');
+        $('#archiveMonth')?.focus();
+        return;
+      }
+      if (!state.unlocked || !cloudUserId) {
+        toast('Unlock your verified cloud account before creating an archive');
+        return;
+      }
+      target.disabled = true;
+      if (status) status.textContent = 'Preparing, encrypting, uploading and verifying archive…';
+      try {
+        const result = await createMonthlyArchive(cloudUserId, month);
+        if (status) status.textContent = `Verified archive created: ${result.recordCount} records, ${(result.objectBytes / 1024).toFixed(1)} KB.`;
+        toast('Monthly archive verified. Active transactions were not changed.');
+        await refreshCloudArchives();
+      } catch (error) {
+        console.error('Cloud archive creation failed:', error);
+        if (status) status.textContent = error.message || 'Archive creation failed safely.';
+        toast(error.message || 'Could not create the cloud archive');
+        await refreshCloudArchives();
+      } finally {
+        target.disabled = false;
+      }
+      return;
+    }
 
     if (target.id === 'submitFeedback') {
       const category = $('#feedbackCategory')?.value;
