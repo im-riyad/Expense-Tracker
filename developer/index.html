@@ -473,6 +473,126 @@
       #feedbackSection .detail{padding:15px}
     }
 
+  
+    /* Unified section layouts: Monitoring, Cloud, Analytics and Development */
+    #app:has(#monitoringSection:not([hidden])),
+    #app:has(#cloudStorageSection:not([hidden])),
+    #app:has(#userAnalyticsSection:not([hidden])),
+    #app:has(#developmentSection:not([hidden])){grid-template-rows:auto auto;row-gap:20px}
+    #app:has(#monitoringSection:not([hidden])) .workspace-head,
+    #app:has(#cloudStorageSection:not([hidden])) .workspace-head,
+    #app:has(#userAnalyticsSection:not([hidden])) .workspace-head,
+    #app:has(#developmentSection:not([hidden])) .workspace-head{display:none}
+    #app:has(#monitoringSection:not([hidden])) .main-nav,
+    #app:has(#cloudStorageSection:not([hidden])) .main-nav,
+    #app:has(#userAnalyticsSection:not([hidden])) .main-nav,
+    #app:has(#developmentSection:not([hidden])) .main-nav,
+    #app:has(#monitoringSection:not([hidden]))>section,
+    #app:has(#cloudStorageSection:not([hidden]))>section,
+    #app:has(#userAnalyticsSection:not([hidden]))>section,
+    #app:has(#developmentSection:not([hidden]))>section{grid-row:1}
+    #app:has(#monitoringSection:not([hidden]))>.foot,
+    #app:has(#cloudStorageSection:not([hidden]))>.foot,
+    #app:has(#userAnalyticsSection:not([hidden]))>.foot,
+    #app:has(#developmentSection:not([hidden]))>.foot{grid-row:2}
+
+    /* Application Monitoring */
+    #monitoringSection .metric-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+    #monitoringSection .metric-card{min-height:112px}
+    #monitoringSection .panel{margin-top:17px}
+    #monitoringSection .panel-head{min-height:62px}
+    #monitoringSection #monitoringEvents{max-height:560px;min-height:170px}
+    #monitoringSection #monitoringEvents>.empty{min-height:170px;display:grid;place-items:center;text-align:center}
+    #monitoringSection>.sub:last-child{margin:12px 2px 0!important;padding:11px 14px;border:1px solid #e7ebf2;border-radius:11px;background:rgba(255,255,255,.65);font-size:11px;line-height:1.65}
+
+    /* Cloud & Storage */
+    #cloudStorageSection .quota-grid{align-items:stretch}
+    #cloudStorageSection .quota-card{height:100%;min-height:185px}
+    #cloudStorageSection .quota-secondary{grid-template-columns:repeat(2,minmax(0,1fr))}
+    #cloudStorageSection .quota-secondary .quota-card{min-height:190px}
+    #cloudStorageSection .quota-unavailable{display:flex;flex-direction:column;justify-content:center;gap:10px}
+    #cloudStorageSection .quota-unavailable .quota-heading{align-items:center}
+    #cloudStorageSection .quota-unavailable p{margin:0;font-size:12px;line-height:1.75;color:#657188}
+    #cloudStorageSection #cloudDiskUnavailable{font-size:12px;line-height:1.7;color:#7a8699}
+    #cloudStorageSection .cloud-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0 0 17px}
+    #cloudStorageSection .cloud-detail-grid .metric-card{min-height:118px}
+    #cloudStorageSection .cloud-detail-grid .metric-card strong{font-size:27px}
+    #cloudStorageSection .overview-note{margin-top:17px}
+    #cloudStorageSection .overview-note .detail{display:flex;flex-direction:column;gap:8px}
+    #cloudStorageSection .overview-note .detail p{line-height:1.7}
+    #cloudStorageSection #refreshCloudStorage{margin-top:13px}
+
+    /* User & Account Analytics */
+    #userAnalyticsSection .metric-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+    #userAnalyticsSection .metric-card{min-height:112px}
+    #userAnalyticsSection .analytics-grid{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+    #userAnalyticsSection .analytics-panel{min-height:155px;display:flex;flex-direction:column}
+    #userAnalyticsSection .analytics-panel h3{min-height:20px}
+    #userAnalyticsSection .analytics-panel>div{flex:1}
+    #userAnalyticsSection .analytics-panel .empty{padding:24px 10px;text-align:center}
+    #userAnalyticsSection .overview-note{margin-top:17px}
+    #userAnalyticsSection .overview-note .detail{line-height:1.75}
+
+    /* Development Management */
+    #developmentSection .dev-tabs{display:flex;gap:6px;margin:0 0 17px;padding:6px;width:max-content;max-width:100%;overflow-x:auto}
+    #developmentSection .dev-tab{min-height:36px;padding:8px 14px;white-space:nowrap}
+    #developmentSection .dev-grid{grid-template-columns:minmax(0,1.05fr) minmax(320px,.95fr);gap:15px;align-items:stretch}
+    #developmentSection .dev-grid>.panel{min-width:0;min-height:290px}
+    #developmentSection .dev-grid>.panel:first-child{display:flex;flex-direction:column}
+    #developmentSection .dev-grid>.panel:first-child .dev-records{padding:13px;gap:10px;flex:1}
+    #developmentSection .dev-grid>.panel:first-child .dev-records>.empty{min-height:190px;display:grid;place-items:center;text-align:center;line-height:1.7}
+    #developmentSection .dev-grid>.panel:last-child .dev-form{padding:18px 20px}
+    #developmentSection .dev-grid>.panel:last-child .panel-head{min-height:60px}
+    #developmentSection .dev-grid>.panel:last-child .dev-form:empty{min-height:210px}
+    #developmentSection .dev-record{padding:17px;border-radius:13px}
+    #developmentSection .dev-record .item-top{align-items:flex-start}
+    #developmentSection .dev-record p{margin:10px 0;font-size:12px;line-height:1.7}
+    #developmentSection .dev-record-meta{gap:7px 10px}
+    #developmentSection .dev-record-actions{padding-top:4px}
+    #developmentSection>p.sub:last-child{margin:14px 2px 0!important;padding:11px 14px;border:1px solid #e7ebf2;border-radius:11px;background:rgba(255,255,255,.65);font-size:11px;line-height:1.65}
+
+    @media(max-width:1050px){
+      #monitoringSection .metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+      #userAnalyticsSection .metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+      #userAnalyticsSection .analytics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      #developmentSection .dev-grid{grid-template-columns:1fr 1fr}
+    }
+    @media(max-width:800px){
+      #app:has(#monitoringSection:not([hidden])),
+      #app:has(#cloudStorageSection:not([hidden])),
+      #app:has(#userAnalyticsSection:not([hidden])),
+      #app:has(#developmentSection:not([hidden])){display:flex;flex-direction:column}
+      #app:has(#monitoringSection:not([hidden])) .workspace-head,
+      #app:has(#cloudStorageSection:not([hidden])) .workspace-head,
+      #app:has(#userAnalyticsSection:not([hidden])) .workspace-head,
+      #app:has(#developmentSection:not([hidden])) .workspace-head{display:none}
+      #app:has(#monitoringSection:not([hidden])) .main-nav,
+      #app:has(#cloudStorageSection:not([hidden])) .main-nav,
+      #app:has(#userAnalyticsSection:not([hidden])) .main-nav,
+      #app:has(#developmentSection:not([hidden])) .main-nav,
+      #app:has(#monitoringSection:not([hidden]))>section,
+      #app:has(#cloudStorageSection:not([hidden]))>section,
+      #app:has(#userAnalyticsSection:not([hidden]))>section,
+      #app:has(#developmentSection:not([hidden]))>section,
+      #app:has(#monitoringSection:not([hidden]))>.foot,
+      #app:has(#cloudStorageSection:not([hidden]))>.foot,
+      #app:has(#userAnalyticsSection:not([hidden]))>.foot,
+      #app:has(#developmentSection:not([hidden]))>.foot{grid-row:auto}
+      #monitoringSection .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      #cloudStorageSection .quota-secondary{grid-template-columns:1fr}
+      #userAnalyticsSection .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      #developmentSection .dev-grid{grid-template-columns:1fr}
+      #developmentSection .dev-grid>.panel{min-height:0}
+      #developmentSection .dev-grid>.panel:first-child .dev-records>.empty{min-height:130px}
+    }
+    @media(max-width:520px){
+      #monitoringSection .metric-grid,#userAnalyticsSection .metric-grid{grid-template-columns:1fr 1fr}
+      #userAnalyticsSection .analytics-grid{grid-template-columns:1fr}
+      #cloudStorageSection .cloud-detail-grid{grid-template-columns:1fr 1fr}
+      #developmentSection .dev-tabs{width:100%}
+      #developmentSection .dev-tab{padding:8px 10px;font-size:11px}
+    }
+
   </style>
 </head>
 <body>
