@@ -33,6 +33,19 @@ async function restoreMonthBeforeMutation(cloudUserId, date) {
     throw new Error('A valid transaction date is required before checking archived months.');
   }
   const month = date.slice(0, 7);
+  if (!navigator.onLine) {
+    const cachedArchive = await get(
+      STORES.METADATA,
+      `archive-month:${cloudUserId}:${month}`
+    );
+    if (cachedArchive?.status === 'committed') {
+      throw new Error('This month is archived in the cloud. Reconnect to restore it before making changes.');
+    }
+    // Preserve normal offline transaction entry for months not known to be
+    // archived. If another device archived this month while offline, sync
+    // will detect its retirement reference and preserve the local edit.
+    return;
+  }
   const { restoreArchivedMonth } = await import('./cloud-archive.js');
   await restoreArchivedMonth(cloudUserId, month);
 }
