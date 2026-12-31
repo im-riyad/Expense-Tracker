@@ -256,6 +256,7 @@ Deno.serve(async (request: Request) => {
       const failedSignIns24h = count("cloud_sign_in_failed", since24h);
       const failedPins24h = count("pin_failed", since24h);
       const biometricFailures24h = count("biometric_failed", since24h);
+      const biometricSuccesses24h = count("biometric_succeeded", since24h);
       const resetRequests30d = count("password_reset_requested", since30d);
       const resetCompletions30d = count("password_reset_completed", since30d);
       const passwordChanges30d = count("cloud_password_changed", since30d);
@@ -326,6 +327,7 @@ Deno.serve(async (request: Request) => {
           pinFailures24h: failedPins24h,
           pinLockouts30d: lockouts30d,
           biometricFailures24h,
+          biometricSuccesses24h,
           securityEvents30d: securityRows.length
         },
         events: events.slice(0, 150),
