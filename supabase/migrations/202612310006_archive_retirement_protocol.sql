@@ -245,12 +245,39 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.transaction_month IS NOT NULL THEN
+      PERFORM pg_advisory_xact_lock(hashtextextended(
+        OLD.user_id::text || ':' || OLD.transaction_month::text, 0
+      ));
+      IF EXISTS (
+        SELECT 1 FROM public.archive_manifests am
+        WHERE am.user_id = OLD.user_id
+          AND am.period = OLD.transaction_month
+          AND am.status = 'committed'
+      ) THEN
+        RAISE EXCEPTION 'This archived transaction must be restored before deletion'
+          USING ERRCODE = '55000';
+      END IF;
+    END IF;
+    RETURN OLD;
+  END IF;
+
   IF TG_OP = 'UPDATE' THEN
     IF OLD.transaction_month IS NOT NULL
        AND OLD.transaction_month IS DISTINCT FROM NEW.transaction_month THEN
       PERFORM pg_advisory_xact_lock(hashtextextended(
         OLD.user_id::text || ':' || OLD.transaction_month::text, 0
       ));
+      IF EXISTS (
+        SELECT 1 FROM public.archive_manifests am
+        WHERE am.user_id = OLD.user_id
+          AND am.period = OLD.transaction_month
+          AND am.status = 'committed'
+      ) THEN
+        RAISE EXCEPTION 'The source archived month must be restored before moving this transaction'
+          USING ERRCODE = '55000';
+      END IF;
     END IF;
   END IF;
 
@@ -280,6 +307,13 @@ DROP TRIGGER IF EXISTS encrypted_records_archive_month_guard
 CREATE TRIGGER encrypted_records_archive_month_guard
   BEFORE INSERT OR UPDATE OF transaction_month, ciphertext, nonce, revision, deleted_at
   ON public.encrypted_records
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_archived_month_sync();
+
+DROP TRIGGER IF EXISTS encrypted_records_archive_delete_guard
+  ON public.encrypted_records;
+CREATE TRIGGER encrypted_records_archive_delete_guard
+  BEFORE DELETE ON public.encrypted_records
   FOR EACH ROW
   EXECUTE FUNCTION public.guard_archived_month_sync();
 
