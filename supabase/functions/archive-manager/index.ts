@@ -134,6 +134,33 @@ async function prepare(userId: string, body: Record<string, unknown>) {
     return json(409, { ok: false, error: "Cloud transactions changed or are missing. Synchronize again before creating this archive." });
   }
 
+  // The month index lets the server independently enumerate the complete
+  // candidate set. Matching only the client-supplied IDs is not sufficient:
+  // a malicious or stale client could otherwise omit a transaction.
+  const indexedIds: string[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await admin.from("encrypted_records")
+      .select("record_id")
+      .eq("user_id", userId)
+      .eq("transaction_month", `${period}-01`)
+      .order("record_id", { ascending: true })
+      .range(offset, offset + 499);
+    if (error) {
+      console.error("Archive month index lookup failed:", error.code);
+      return json(503, { ok: false, error: "The server month index could not be verified. Retry later." });
+    }
+    indexedIds.push(...(data || []).map(row => row.record_id));
+    if (!data || data.length < 500) break;
+    if (indexedIds.length > 5000) {
+      return json(409, { ok: false, error: "This month exceeds the supported archive size." });
+    }
+  }
+  const suppliedIds = [...snapshot.keys()].sort();
+  if (indexedIds.length !== suppliedIds.length ||
+      indexedIds.some((id, index) => id !== suppliedIds[index])) {
+    return json(409, { ok: false, error: "The supplied archive does not contain the complete server-indexed month. No records were archived." });
+  }
+
   const objectPath = `${userId}/${archiveId}.etarchive`;
   const { data, error } = await admin.from("archive_manifests").insert({
     id: archiveId,
