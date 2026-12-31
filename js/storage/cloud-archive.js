@@ -108,6 +108,29 @@ export async function createMonthlyArchive(cloudUserId, month) {
   const cloudRows = await fetchAllCloudRows(client, cloudUserId);
   const key = getActiveDataKey();
   const selected = [];
+  const localMonthIds = new Set();
+
+  // Inspect every local encrypted record as well as the cloud snapshot. This
+  // catches unsynced/backdated records that do not yet have a cloud row.
+  for (const local of localRows) {
+    if (local.cryptoUserId !== cloudUserId || local.encrypted !== true ||
+        !local.payload || typeof local.id !== 'string') {
+      throw new Error('A local transaction has an invalid account or encryption state. Archive creation stopped safely.');
+    }
+    const localFinancial = await decryptData(
+      local.payload,
+      key,
+      true,
+      `ExpenseTracker:transaction:v1:${cloudUserId}:${local.id}`
+    );
+    if (isInMonth(localFinancial?.date, month)) {
+      localMonthIds.add(local.id);
+      if (local.syncPending === true || local.syncConflict ||
+          Number(local.serverRevision) < 1) {
+        throw new Error('This month contains unsynchronized or conflicting local transactions. Synchronize before archiving.');
+      }
+    }
+  }
 
   for (const row of cloudRows) {
     const payload = validateCloudRow(row, cloudUserId);
@@ -141,6 +164,12 @@ export async function createMonthlyArchive(cloudUserId, month) {
         serverRevision: Number(row.server_revision)
       }
     });
+  }
+
+  const cloudMonthIds = new Set(selected.map(item => item.source.record_id));
+  if (localMonthIds.size !== cloudMonthIds.size ||
+      [...localMonthIds].some(id => !cloudMonthIds.has(id))) {
+    throw new Error('The local and cloud transaction sets for this month do not match. Synchronize again before archiving.');
   }
 
   if (selected.length === 0) throw new Error('There are no cloud transactions in this month to archive.');
