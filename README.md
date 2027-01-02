@@ -18,10 +18,12 @@ A local-first personal expense, income, and debt tracker built with HTML, CSS, a
 
 ## Technology
 
-- HTML5, CSS3, vanilla JavaScript ES modules.
-- IndexedDB and Web Crypto API.
-- Supabase Auth, PostgreSQL, Row Level Security, Storage, and Edge Functions.
-- Static hosting through GitHub Pages.
+- **Frontend:** HTML5, CSS3, and vanilla JavaScript ES modules.
+- **Backend:** Supabase Auth, PostgreSQL, Row Level Security, Storage, and **TypeScript-based Supabase Edge Functions**.
+- **Browser APIs:** IndexedDB and Web Crypto API.
+- **Hosting:** GitHub Pages (static hosting).
+
+The frontend is not built with TypeScript or a frontend framework. TypeScript is used for the server-side Supabase Edge Functions in `supabase/functions/`.
 
 There is no Node build pipeline or `package.json` in this repository. The application is served as static files. Node.js is useful for JavaScript syntax checks, but `npm run` is not a project command.
 
@@ -52,7 +54,7 @@ Edge Functions are deployed individually using the Supabase CLI and the intended
 - `js/storage/cloud-archive.js`: archive lifecycle client.
 - `developer/`: Developer Admin Panel.
 - `supabase/migrations/`: database schema and RPC migrations.
-- `supabase/functions/`: Edge Functions.
+- `supabase/functions/`: TypeScript Supabase Edge Functions.
 - `docs/`: architecture and release documentation.
 - `sw.js`: service worker and offline asset cache.
 - `manifest.json`: PWA manifest.
