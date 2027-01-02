@@ -241,10 +241,12 @@ export function renderSet() {
     </div>
 
     <div class="foot">
-      Account name is synchronized across your devices. Display name, PIN,
-      and biometric unlock belong to this device only. Cloud email and password
-      are managed through their secure cloud verification processes. Signing
-      out preserves encrypted local data.
+      Your financial records are encrypted on this device and synchronized
+      with your verified cloud account when connected. Completed months are
+      automatically archived in encrypted form. Locally stored records remain
+      available offline. Account name is synchronized across devices; display
+      name, PIN, and biometric unlock are device-specific. Signing out preserves
+      this device’s encrypted local data.
     </div>
 
     <!-- Appearance -->
@@ -351,6 +353,12 @@ export function renderSet() {
     <!-- Backup and data -->
     <div class="gt">Backup & Data</div>
 
+    <div class="foot">
+      Cloud synchronization and encrypted monthly archives run separately from
+      these manual file exports. JSON exports contain readable financial data;
+      keep exported files private and secure.
+    </div>
+
     <div class="group">
       <div class="row">
         <button class="lnk" id="exportJSON">
@@ -372,7 +380,7 @@ export function renderSet() {
     </div>
 
     <div class="foot">
-      Last backup:
+      Last file export:
       ${
         prefs.lastBackup
           ? esc(new Date(prefs.lastBackup).toLocaleString())
