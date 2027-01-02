@@ -68,6 +68,7 @@ Local PIN and biometric settings are device-specific. Account identity and synch
 ## Documentation
 
 - [Cloud Archival Manager architecture and current implementation status](docs/CLOUD_ARCHIVAL_ARCHITECTURE.md)
+- [Privacy and data-handling notice](docs/PRIVACY.md)
 - [Release readiness checklist](docs/RELEASE_CHECKLIST.md)
 
 ## License
