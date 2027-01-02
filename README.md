@@ -75,5 +75,6 @@ Local PIN and biometric settings are device-specific. Account identity and synch
 
 No license file is currently included. All rights remain with the repository owner unless a license is added.
 
-<img width="1072" height="2992" alt="IMG_20270101_013450" src="https://github.com/user-attachments/assets/848f7fe9-b693-4543-af91-5ad424ed12c1" />
-
+<img width="1080" height="2400" alt="Screenshot_20270101_013251" src="https://github.com/user-attachments/assets/6f7cb1d7-8808-42a0-abe2-49ce6ec541e2" />
+<img width="1080" height="3118" alt="Screenshot_2027_0101_013307" src="https://github.com/user-attachments/assets/5b6ba54c-df32-4580-a3f3-2e428cfbb8ed" />
+<img width="1052" height="2464" alt="IMG_20270102_145657" src="https://github.com/user-attachments/assets/8506b047-62e3-41fe-bc54-95213e7711b1" />
