@@ -388,6 +388,43 @@ export function renderSet() {
       }
     </div>
 
+    <!-- Data and privacy -->
+    <div class="gt">Your Data & Privacy</div>
+    <div class="group">
+      <div class="foot">
+        <strong>Financial records:</strong> Transaction details are encrypted in
+        your browser before cloud synchronization and monthly archive storage.
+        Supabase stores encrypted records and limited synchronization and archive
+        metadata, such as transaction month, record counts, file sizes, and
+        archive status. This metadata does not contain transaction amounts,
+        notes, categories, or debt details.
+      </div>
+      <div class="foot">
+        <strong>Account and device information:</strong> Your email and account
+        name support cloud sign-in and account management. Supabase handles your
+        cloud password. Your local PIN, display name, and biometric unlock
+        settings are specific to each device.
+      </div>
+      <div class="foot">
+        <strong>Account recovery:</strong> The recovery service has a
+        server-side capability to restore your account encryption key. Records
+        are encrypted before cloud storage, but this is not end-to-end
+        encryption against the recovery service itself.
+      </div>
+      <div class="foot">
+        <strong>Exports and offline use:</strong> JSON and CSV exports contain
+        readable financial information, so keep those files private. Encrypted
+        records already stored on this device remain available offline. A device
+        that stays offline cannot receive a remote account-deletion wipe until
+        it reconnects.
+      </div>
+      <div class="foot">
+        <a class="lnk" href="./docs/PRIVACY.md" target="_blank" rel="noopener noreferrer">
+          Read the full privacy and data-handling notice
+        </a>
+      </div>
+    </div>
+
     <!-- Feedback -->
     <div class="gt">Feedback</div>
     <div class="group feedback-group">
