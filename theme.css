@@ -1967,3 +1967,50 @@ button.danger:hover {
   font-weight: 750;
   letter-spacing: -.02em;
 }
+
+/* =========================================================
+   ACCESSIBILITY — TOUCH TARGET SIZE AND SPACING
+   Preserve the visual design while enlarging compact controls.
+========================================================= */
+
+/* Text actions should have a comfortable, consistent hit area. */
+.link,
+.lock-links .link {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 10px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Small icon and toggle controls. */
+.profile-edit-btn {
+  width: 44px;
+  height: 44px;
+}
+
+.theme-switch {
+  min-height: 44px;
+}
+
+.password-visibility-toggle {
+  min-height: 44px;
+  min-width: 48px;
+}
+
+/* Keep adjacent action controls separated and easy to target. */
+.profile-edit-actions,
+.email-edit-actions {
+  gap: 12px;
+}
+
+.profile-edit-actions button,
+.email-edit-actions button {
+  min-width: 64px;
+  min-height: 44px;
+}
+
+.lock-links {
+  gap: 12px;
+}
