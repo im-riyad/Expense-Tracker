@@ -687,17 +687,30 @@ export async function restoreArchivedMonth(cloudUserId, month, { syncAfterRestor
  */
 export async function restoreCommittedArchivesLocally(cloudUserId, localUserId) {
   if (!cloudUserId || !localUserId) throw new Error('Verified account identities are required for archive recovery.');
+  const existing = await getAllByIndex(STORES.TRANSACTIONS, 'userId', localUserId);
+  const existingIds = new Set(existing.map(row => row.id));
+
+  // An already provisioned device may unlock its locally encrypted history
+  // while offline. The PIN and DEK have been verified by the caller before
+  // this function runs; additionally bind every local row to both identities.
+  // Do not attempt cloud archive hydration until connectivity is available.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const hasTrustedLocalHistory = existing.length > 0 && existing.every(row =>
+      row.userId === localUserId &&
+      row.cryptoUserId === cloudUserId &&
+      row.encrypted === true &&
+      row.payload &&
+      typeof row.id === 'string' &&
+      row.id.length > 0
+    );
+    if (hasTrustedLocalHistory) return 0;
+    throw new Error('Connect to the internet to verify this cloud account and restore its financial history on this device.');
+  }
+
   const client = getSupabaseClient();
   const { data: authData, error: authError } = await client.auth.getUser();
   if (authError || authData.user?.id !== cloudUserId || !authData.user.email_confirmed_at) {
     throw new Error('The verified cloud account could not be confirmed for archive recovery.');
-  }
-
-  const existing = await getAllByIndex(STORES.TRANSACTIONS, 'userId', localUserId);
-  const existingIds = new Set(existing.map(row => row.id));
-  if (!navigator.onLine) {
-    if (existing.length > 0) return 0;
-    throw new Error('Connect to the internet to restore your cloud financial history on this device.');
   }
   const manifests = [];
   for (let offset = 0; ; offset += 100) {
