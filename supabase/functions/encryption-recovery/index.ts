@@ -76,17 +76,31 @@ function getJwtClaims(request: Request): Record<string, unknown> | null {
 
 async function redeemPasswordAuthorizedKey(request: Request, user: { id: string }) {
   const claims = getJwtClaims(request);
-  const authTime = Number(claims?.auth_time);
   const now = Math.floor(Date.now() / 1000);
   const methods = Array.isArray(claims?.amr) ? claims.amr : [];
-  const passwordAuth = methods.some((entry: unknown) =>
-    entry && typeof entry === "object" && (entry as { method?: string }).method === "password"
-  );
+  const passwordAuthTimes = methods
+    .filter((entry: unknown) =>
+      entry && typeof entry === "object" && (entry as { method?: string }).method === "password"
+    )
+    .map((entry: unknown) => {
+      const value = (entry as { timestamp?: unknown }).timestamp;
+      if (typeof value === "number") return value;
+      if (typeof value !== "string") return Number.NaN;
+      const numeric = Number(value);
+      if (Number.isFinite(numeric)) return numeric;
+      const parsed = Date.parse(value);
+      return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : Number.NaN;
+    })
+    .filter((timestamp: number) => Number.isFinite(timestamp));
+  const passwordAuthTime = passwordAuthTimes.length
+    ? Math.max(...passwordAuthTimes)
+    : 0;
 
   // getAuthenticatedUser has already verified the JWT with Supabase Auth.
-  // Require a recent password-authenticated session, not merely a fresh
-  // email OTP, magic link, or other authentication method.
-  if (!passwordAuth || !authTime || authTime > now + 30 || now - authTime > 300) {
+  // Supabase records the authentication time on the password AMR entry;
+  // do not depend on a separate auth_time claim being present.
+  // Email OTP and magic-link AMR entries cannot satisfy this check.
+  if (!passwordAuthTime || passwordAuthTime > now + 30 || now - passwordAuthTime > 300) {
     throw new Error("Recent cloud-password authentication is required. Enter your cloud password again.");
   }
 
