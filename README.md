@@ -1,6 +1,6 @@
 # ExpenseTracker
 
-A local-first personal expense, income, and debt tracker built with HTML, CSS, and vanilla JavaScript ES modules. It is delivered as a Progressive Web App (PWA) and uses Supabase for authenticated cloud synchronization, encrypted backup, recovery, feedback, and operational services.
+A local-first personal expense, income, and debt tracker built with HTML, CSS, TypeScript and vanilla JavaScript ES modules. It is delivered as a Progressive Web App (PWA) and uses Supabase for authenticated cloud synchronization, encrypted backup, recovery, feedback, and operational services.
 
 **Live app:** https://im-riyad.github.io/ExpenseTracker/  
 **Developer Admin Panel:** https://im-riyad.github.io/ExpenseTracker/developer/
