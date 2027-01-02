@@ -12,7 +12,9 @@ export function setupPasswordVisibility() {
   function enhance(input) {
     if (!(input instanceof HTMLInputElement)) return;
     if (input.dataset.passwordVisibilityReady === 'true') return;
-    if (input.inputMode === 'numeric' || /pin/i.test(input.id)) return;
+    // Numeric PIN fields are excluded. Do not inspect the element ID: the
+    // Forgot PIN password field also contains the word "pin" in its ID.
+    if (input.inputMode === 'numeric') return;
 
     const wrapper = document.createElement('div');
     wrapper.className = 'password-field';
